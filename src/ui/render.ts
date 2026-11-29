@@ -14,10 +14,14 @@ import { loadTex } from './View3D';
 export type ViewName = 'hero' | 'left' | 'front' | 'right' | 'top' | 'sink';
 const KELVIN: Record<number, number> = { 3000: 0xffb46b, 4000: 0xffdcb4, 6000: 0xdfeaff };
 
-export async function renderViews(project: Project, nest: NestResult | null, stoneUrl: string, views: ViewName[], W = 2200, H = 1400, finish: Finish = 'polished'): Promise<Partial<Record<ViewName, string>>> {
+/** נקודת תקריב על חיבור, בקואורדינטות התוכנית (מ"מ): מרכז, כיוון קו החיבור, וכיוון הצופה. */
+export interface Focus { key: string; x: number; y: number; dx: number; dy: number; ox: number; oy: number; fall?: boolean }
+
+/** סצנה מחוץ למסך עם תאורה ו-AO: shoot() מצלם את מה שהמצלמה מכוונת אליו. */
+async function stage(project: Project, nest: NestResult | null, stoneUrl: string, W: number, H: number, finish: Finish) {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   let renderer: THREE.WebGLRenderer;
-  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }); } catch { return {}; }
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }); } catch { return null; }
   renderer.setPixelRatio(1); renderer.setSize(W, H, false);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95; renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -31,17 +35,39 @@ export async function renderViews(project: Project, nest: NestResult | null, sto
   const r = b.radius + 1.6, sc = sun.shadow.camera; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.5; sc.far = 22; sc.updateProjectionMatrix();
   const color = KELVIN[project.kelvin || 4000];
   for (const pos of b.lamps.slice(0, 8)) { const l = new THREE.PointLight(color, project.light === 'evening' ? 2.6 : 0.5, 4.5, 1.6); l.position.copy(pos); scene.add(l); }
-  const cam = new THREE.PerspectiveCamera(34, W / H, 0.05, 80), d = viewDist(b, W / H);
+  const cam = new THREE.PerspectiveCamera(34, W / H, 0.02, 80), d = viewDist(b, W / H);
   const composer = new EffectComposer(renderer); composer.setPixelRatio(1); composer.setSize(W, H); composer.addPass(new RenderPass(scene, cam));
   const gtao = new GTAOPass(scene, cam, W, H); gtao.blendIntensity = 0.9; gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.4, thickness: 1, scale: 1 }); composer.addPass(gtao); composer.addPass(new OutputPass());
+  return {
+    b, cam, d,
+    shoot: () => { hideWalls(b, cam); composer.render(); return canvas.toDataURL('image/jpeg', 0.9); },
+    dispose: () => { composer.dispose(); gtao.dispose(); disposeGroup(b.group); pm.dispose(); renderer.dispose(); renderer.forceContextLoss(); },
+  };
+}
+
+export async function renderViews(project: Project, nest: NestResult | null, stoneUrl: string, views: ViewName[], W = 2200, H = 1400, finish: Finish = 'polished'): Promise<Partial<Record<ViewName, string>>> {
+  const st = await stage(project, nest, stoneUrl, W, H, finish); if (!st) return {};
   const out: Partial<Record<ViewName, string>> = {};
-  for (const v of views) {
-    if (!aimView(v, b, cam, d)) continue;
-    hideWalls(b, cam);
-    composer.render(); out[v] = canvas.toDataURL('image/jpeg', 0.9);
-  }
-  composer.dispose(); gtao.dispose(); disposeGroup(b.group); pm.dispose(); renderer.dispose(); renderer.forceContextLoss();
-  return out;
+  for (const v of views) if (aimView(v, st.b, st.cam, st.d)) out[v] = st.shoot();
+  st.dispose(); return out;
+}
+
+/** תקריב לכל חיבור: המצלמה קרובה, מעל ומחוץ למשטח, מכוונת לקו החיבור. */
+export async function renderJoints(project: Project, nest: NestResult | null, stoneUrl: string, focus: Focus[], W = 1200, H = 800, finish: Finish = 'polished'): Promise<Record<string, string>> {
+  if (!focus.length) return {};
+  const st = await stage(project, nest, stoneUrl, W, H, finish); if (!st) return {};
+  const out: Record<string, string> = {};
+  for (const f of focus) { aimJoint(f, project, st.cam); out[f.key] = st.shoot(); }
+  st.dispose(); return out;
+}
+
+export function aimJoint(f: Focus, project: Project, cam: THREE.PerspectiveCamera) {
+  const S = 0.001, top = project.counterH * S, n = Math.hypot(f.ox, f.oy) || 1, ox = f.ox / n, oy = f.oy / n;
+  const t = new THREE.Vector3(f.x * S, f.fall ? top - 0.07 : top, f.y * S);
+  // קצת הצידה לאורך קו החיבור, כדי לראות גם את הקנט / את המפל מהזווית
+  if (f.fall) cam.position.set(t.x + ox * 0.62, t.y + 0.22, t.z + oy * 0.62);
+  else cam.position.set(t.x + ox * 0.6 + f.dy * 0.22, t.y + 0.38, t.z + oy * 0.6 - f.dx * 0.22);
+  cam.fov = 40; cam.lookAt(t); cam.updateProjectionMatrix();
 }
 
 /** מיקום מצלמה לכל זווית. מחזיר false אם אין מה לצלם (תקריב בלי כיור). */

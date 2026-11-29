@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { fromLegacy, fromTemplate, piece, emptyProject, pieceLen } from '../src/core/model';
-import { nest, localToSlab, splitPoints } from '../src/core/nesting';
+import { fromLegacy, fromTemplate, piece, emptyProject, pieceLen, rotatePiece } from '../src/core/model';
+import { nest, localToSlab, slabToLocalMatrix, splitPoints } from '../src/core/nesting';
 import { check } from '../src/core/checks';
 import { parseDxf, exportNestDxf } from '../src/core/dxf';
 
@@ -305,4 +305,55 @@ describe('חלון בחיפוי', () => {
     expect(check(tight, nest(tight)).some((i) => i.cutoutId === 'w1' && i.level === 'error')).toBe(true);
     assertValid(pr);
   });
+});
+
+describe('סיבוב ידני על הלוח: 0/90/180/270 במקום', () => {
+  it('כל רבע סיבוב שומר על מרכז הבלוק, והמיפוי ללוח נשאר בתוך הגוף', () => {
+    const p = fromTemplate('straight'), main = p.pieces[0]; main.grainLock = false; main.w = 1300; p.cutouts = []; p.pieces = [main];
+    const key = nest(p).slabs[0].placements.find((q) => q.pieceId === main.id && !q.stripOf && !q.extra)!.key;
+    const centres: [number, number][] = [], corners: string[] = [];
+    let b0: any = null;
+    for (let t = 0; t < 4; t++) {
+      const cx = 1600, cy = 800;
+      const pl0 = nest({ ...p, manual: { [key]: { slab: 0, x: 0, y: 0, turn: t } } }).slabs[0].placements.find((q) => q.key === key)!;
+      p.manual = { [key]: { slab: 0, x: Math.round(cx - pl0.block.w / 2), y: Math.round(cy - pl0.block.h / 2), turn: t } };
+      const pl = nest(p).slabs[0].placements.find((q) => q.key === key)!;
+      b0 ??= pl.block;
+      centres.push([pl.block.x + pl.block.w / 2, pl.block.y + pl.block.h / 2]);
+      const c = localToSlab(main, pl, 1, 1); // פינה אחורית־שמאלית של המשטח
+      expect(c.x).toBeGreaterThanOrEqual(pl.body.x - 1); expect(c.x).toBeLessThanOrEqual(pl.body.x + pl.body.w + 1);
+      expect(c.y).toBeGreaterThanOrEqual(pl.body.y - 1); expect(c.y).toBeLessThanOrEqual(pl.body.y + pl.body.h + 1);
+      corners.push(`${Math.round((c.x - pl.body.x) / pl.body.w)},${Math.round((c.y - pl.body.y) / pl.body.h)}`);
+    }
+    for (const [x, y] of centres) { expect(Math.abs(x - 1600)).toBeLessThanOrEqual(1); expect(Math.abs(y - 800)).toBeLessThanOrEqual(1); }
+    expect(new Set(corners).size).toBe(4); // הפינה עוברת בין ארבע הפינות של הגוף
+  });
+});
+
+it('גיד נעול: רק 0° ו-180° (הגיד נשאר לאורך הלוח)', () => {
+  const p = fromTemplate('straight'), main = p.pieces[0];
+  const key = nest(p).slabs[0].placements.find((q) => q.pieceId === main.id && !q.stripOf && !q.extra)!.key;
+  const pl = nest({ ...p, manual: { [key]: { slab: 0, x: 0, y: 0, turn: 2 } } }).slabs[0].placements.find((q) => q.key === key)!;
+  expect(pl.rot).toBe(false); expect(pl.pivot).toBeTruthy();
+  const c = localToSlab(main, pl, 1, 1); expect(c.x).toBeGreaterThan(pl.body.x + pl.body.w - 5); // הפינה השמאלית עברה לימין
+});
+
+it('מטריצת השרטוט היא ההפך של המיפוי ללוח בכל רבע סיבוב', () => {
+  const p = fromTemplate('straight'), main = p.pieces[0]; main.grainLock = false; main.w = 1300; p.cutouts = []; p.pieces = [main];
+  const key = nest(p).slabs[0].placements.find((q) => q.pieceId === main.id && !q.stripOf)!.key;
+  for (let t = 0; t < 4; t++) {
+    p.manual = { [key]: { slab: 0, x: 300, y: 100, turn: t } };
+    const pl = nest(p).slabs[0].placements.find((q) => q.key === key)!;
+    const [a, b, c, d, e, f] = slabToLocalMatrix(main, pl).slice(7, -1).split(',').map(Number);
+    for (const [lx, ly] of [[10, 20], [1200, 500], [640, 300]]) { const q = localToSlab(main, pl, lx, ly); expect(a * q.x + c * q.y + e).toBeCloseTo(lx, 6); expect(b * q.x + d * q.y + f).toBeCloseTo(ly, 6); }
+  }
+});
+
+it('ארבעה סיבובים של חלק בשרטוט מחזירים אותו בדיוק למקום (גם במידות אי־זוגיות)', () => {
+  let p = fromTemplate('straight'); const id = p.pieces[0].id; p.pieces[0].w = 2455; p.pieces[0].h = 623; const a = { ...p.pieces[0] };
+  const cs: number[][] = [];
+  for (let i = 0; i < 4; i++) { p = rotatePiece(p, id); const q = p.pieces.find((x) => x.id === id)!; cs.push([q.x + q.w / 2, q.y + q.h / 2]); }
+  const b = p.pieces.find((x) => x.id === id)!;
+  expect([b.x, b.y, b.w, b.h]).toEqual([a.x, a.y, a.w, a.h]);
+  for (const [x, y] of cs) { expect(Math.abs(x - (a.x + a.w / 2))).toBeLessThanOrEqual(0.5); expect(Math.abs(y - (a.y + a.h / 2))).toBeLessThanOrEqual(0.5); }
 });

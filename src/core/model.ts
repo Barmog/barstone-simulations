@@ -120,7 +120,7 @@ export interface Project {
   faucet?: string;
   faucetFinish?: string;
   /** סידור ידני על הלוחות: מפתח שיבוץ → לוח ומיקום. שאר החלקים מסתדרים סביבם. */
-  manual?: Record<string, { slab: number; x: number; y: number; rot?: boolean }>;
+  manual?: Record<string, { slab: number; x: number; y: number; rot?: boolean; turn?: number }>;
   notes: string;
   source: 'manual' | 'dxf' | 'plan' | 'template';
 }
@@ -302,8 +302,8 @@ const CW: Record<Side, Side> = { back: 'right', right: 'front', front: 'left', l
 /** סיבוב חלק אופקי ב-90° סביב המרכז שלו: המידות, הקיר, הקנטים, הישיבה, הפתחים והחלקים האנכיים שעליו מסתובבים איתו. */
 export function rotatePiece(pr: Project, id: string): Project {
   const p = pr.pieces.find((q) => q.id === id); if (!p || isVertical(p)) return pr;
-  const cx = p.x + p.w / 2, cy = p.y + p.h / 2, H = p.h;
-  const r: Piece = { ...p, x: Math.round(cx - p.h / 2), y: Math.round(cy - p.w / 2), w: p.h, h: p.w, wall: p.wall && CW[p.wall], aprons: p.aprons.map((s) => CW[s]), seat: p.seat && CW[p.seat], jointAt: undefined,
+  const H = p.h, dx = Math.trunc((p.w - p.h) / 2); // סביב המרכז; trunc כדי שארבעה סיבובים יחזירו בדיוק לאותו מקום
+  const r: Piece = { ...p, x: p.x + dx, y: p.y - dx, w: p.h, h: p.w, wall: p.wall && CW[p.wall], aprons: p.aprons.map((s) => CW[s]), seat: p.seat && CW[p.seat], jointAt: undefined,
     outline: p.outline?.map((pt) => ({ x: H - pt.y, y: pt.x })),
     chamfers: p.chamfers?.map((c) => ({ corner: ({ tl: 'tr', tr: 'br', br: 'bl', bl: 'tl' } as const)[c.corner], x: c.y, y: c.x })) };
   const manual = Object.fromEntries(Object.entries(pr.manual || {}).filter(([k]) => !k.startsWith(id)));

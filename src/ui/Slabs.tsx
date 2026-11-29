@@ -2,7 +2,7 @@
 // אפשר לגרור חלק על הלוח, לסובב אותו ולהעביר אותו ללוח אחר — שאר החלקים מסתדרים סביבו.
 import { useRef, useState } from 'react';
 import { letter } from '../core/model';
-import { Placement, isBody, localToSlab } from '../core/nesting';
+import { Placement, isBody, localToSlab, plTurn } from '../core/nesting';
 import { useStore } from '../store';
 import { useStone } from './util';
 
@@ -15,7 +15,14 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
   const idx = new Map(project.pieces.map((p, i) => [p.id, i])), byId = new Map(project.pieces.map((p) => [p.id, p]));
   const all = nest.slabs.flatMap((s) => s.placements), cur = all.find((p) => p.key === pick), bad = new Set(nest.overlaps), manual = project.manual || {};
   const canRot = (pl: Placement) => !!pl.extra || !!pl.stripOf || !byId.get(pl.pieceId)?.grainLock;
-  const put = (pl: Placement, patch: Partial<{ slab: number; x: number; y: number; rot: boolean }>) => apply((p) => ({ ...p, manual: { ...(p.manual || {}), [pl.key]: { slab: pl.slab, x: pl.block.x, y: pl.block.y, rot: pl.rot, ...patch } } }), `nest-${pl.key}`);
+  const put = (pl: Placement, patch: Partial<{ slab: number; x: number; y: number; turn: number }>) => apply((p) => ({ ...p, manual: { ...(p.manual || {}), [pl.key]: { slab: pl.slab, x: pl.block.x, y: pl.block.y, turn: plTurn(pl), ...patch } } }), `nest-${pl.key}`);
+  // סיבוב ב-90° בכל לחיצה (גיד נעול: 180°), סביב מרכז החלק — החלק נשאר במקומו על הלוח
+  // חלק שארוך מרוחב הלוח לא נעמד ב-90°: עוברים ישר ל-180°
+  const fits90 = (pl: Placement) => pl.block.h <= nest.slabs[pl.slab].w && pl.block.w <= nest.slabs[pl.slab].h;
+  const turn = (pl: Placement) => {
+    const step = canRot(pl) && fits90(pl) ? 1 : 2, b = pl.block, swap = step % 2 === 1;
+    put(pl, { turn: (plTurn(pl) + step) % 4, x: swap ? Math.round(b.x + (b.w - b.h) / 2) : b.x, y: swap ? Math.round(b.y + (b.h - b.w) / 2) : b.y });
+  };
   const free = (key?: string) => apply((p) => { if (!key) return { ...p, manual: undefined }; const m = { ...(p.manual || {}) }; delete m[key]; return { ...p, manual: Object.keys(m).length ? m : undefined }; });
   // הצמדה: לרשת של ס"מ, לשולי הלוח ולקצוות של חלקים אחרים (עם מרווח מסור)
   const snap = (pl: Placement, x: number, y: number) => {
@@ -28,7 +35,7 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
     <div className="view">
       {!readOnly && <div className="slabbar">
         {cur ? <div className="pill">
-          <button disabled={!canRot(cur)} style={{ opacity: canRot(cur) ? 1 : 0.35 }} title={canRot(cur) ? 'סיבוב ב-90°' : 'כיוון הגיד נעול'} onClick={() => put(cur, { rot: !cur.rot })}>סיבוב</button>
+          <button title={!canRot(cur) ? 'כיוון הגיד נעול — סיבוב ב-180°' : !fits90(cur) ? 'ארוך מרוחב הלוח — סיבוב ב-180°' : 'סיבוב ב-90° (במקום)'} onClick={() => turn(cur)}>↻ סיבוב <span className="mono" style={{ opacity: 0.6 }}>{plTurn(cur) * 90}°</span></button>
           <button disabled={cur.slab === 0} style={{ opacity: cur.slab ? 1 : 0.35 }} onClick={() => put(cur, { slab: cur.slab - 1 })}>ללוח הקודם</button>
           <button onClick={() => put(cur, { slab: cur.slab + 1 })}>ללוח הבא</button>
           {manual[cur.key] && <button onClick={() => free(cur.key)}>שחרר</button>}

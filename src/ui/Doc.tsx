@@ -6,7 +6,7 @@ import { STATUS_HE, repo, sb, stoneLabel } from '../data/repo';
 import { fireberry } from '../data/fireberry';
 import { odoo } from '../data/odoo';
 import { approvalHash } from '../core/approval';
-import { ApprovePanel, CutList, JointTable, SlabTable, Stamp, jointRows } from './Production';
+import { ApprovePanel, CutList, JointShots, JointTable, SlabTable, Stamp, jointRows, useJointShots } from './Production';
 import { CUT_HE, Project, SIDE_HE, UPPER_HE, chairCount, corners, isVertical, letter } from '../core/model';
 import { FINISHES, faucetById } from '../core/catalog';
 import { go, useStore } from '../store';
@@ -34,6 +34,7 @@ export function Doc({ id }: { id: string }) {
   const project = useStore((s) => s.project), nest = useStore((s) => s.nest), stone = useStone(), setToast = useStore((s) => s.setToast);
   const [shots, setShots] = useState<Partial<Record<ViewName, string>>>({}), [slabs, setSlabs] = useState<string[]>([]);
   const issues = useStore((s) => s.issues);
+  const { shots: jshots } = useJointShots(project, nest, stone.url, project ? stoneFinish(project, stone.en) : 'polished');
   const [mode, setMode] = useState<'customer' | 'prod'>(() => (/[?&]prod\b/.test(location.hash) ? 'prod' : 'customer')), [me, setMe] = useState(() => { try { return localStorage.getItem('bs.approver') || ''; } catch { return ''; } });
   useEffect(() => { if (!me) sb?.auth.getUser().then(({ data }) => setMe((m) => m || data.user?.email?.split('@')[0] || '')); }, []);
   const [internal, setInternal] = useState(false), [busy, setBusy] = useState<'' | 'pdf' | 'fb' | 'odoo' | 'approve'>(''), [pro, setPro] = useState<number | null>(null);
@@ -176,6 +177,10 @@ export function Doc({ id }: { id: string }) {
           <JointTable project={project} nest={nest} />
           <div className="legend"><span><i style={{ background: COLORS.joint }} />חיבור</span><span><i style={{ background: COLORS.miter }} />קנט גרונג</span><span>כל המידות בתוכנית בס"מ, ובטבלה במ"מ</span></div>
         </>)}
+        {jointRows(project, nest).some((r) => r.focus) && page('טופס ייצור · חיבורים מקרוב', <>
+          <JointShots project={project} nest={nest} shots={jshots} max={9} />
+          <p className="fine">המספרים תואמים לטבלת החיבורים. התקריב מראה את קו ההדבקה ואת המשך הגיד בין החלקים.</p>
+        </>)}
         {nest && nest.slabs.map((_, i) => i % 2 === 0 && page(`טופס ייצור · פריסה על הלוח${nest.slabs.length > 2 ? ` (${i / 2 + 1}/${Math.ceil(nest.slabs.length / 2)})` : ''}`, <>
           <div className={`prodslabs ${nest.slabs.length - i === 1 ? 'one' : ''}`}>{[i, i + 1].filter((k) => k < nest.slabs.length).map((k) => <figure key={k}>{slabs[k] ? <img src={slabs[k]} alt={`לוח ${k + 1}`} /> : <div className="ph"><span className="spin dark" /></div>}<SlabTable project={project} nest={nest} slab={k} /></figure>)}</div>
           <p className="fine">X מהקצה השמאלי של הלוח, Y מהקצה העליון, במ"מ. מרווח מסור {project.kerf} מ"מ, שוליים {project.margin} מ"מ.{project.bookmatch === 'yes' ? ' לוחות זוגיים הם תמונת מראה (בוק־מאץ׳).' : ''}</p>
@@ -206,6 +211,10 @@ export function Doc({ id }: { id: string }) {
         {page('תוכנית מידות', <>
           <div className="plan"><DimPlan project={project} nest={nest} /></div>
           <div className="legend"><span><i style={{ background: COLORS.miter }} />קנט גרונג</span><span><i style={{ background: COLORS.joint }} />חיבור</span><span><i style={{ background: '#c9b99c' }} />חיפוי קיר</span><span><i className="dash" />אזור ישיבה</span><span>כל המידות בס"מ</span></div>
+        </>)}
+        {jointRows(project, nest).some((r) => r.focus) && page('חיבורים מקרוב', <>
+          <JointShots project={project} nest={nest} shots={jshots} max={9} />
+          <p className="fine">כך ייראו החיבורים במטבח: קו הדבקה דק בגוון האבן, והגיד ממשיך מחלק לחלק. ההדמיה להמחשה.</p>
         </>)}
         {nest && nest.slabs.length > 0 && page('פריסת לוחות', <>
           <div className={`slabgrid n${Math.min(nest.slabs.length, 4)}`}>{nest.slabs.map((s, i) => <figure key={i}>{slabs[i] ? <img src={slabs[i]} alt={`לוח ${i + 1}`} /> : <div className="ph"><span className="spin dark" /></div>}<figcaption><b>לוח {i + 1}{project.bookmatch === 'yes' ? (i % 2 ? ' · B (מראה)' : ' · A') : ''}</b> · {stone.name} · {cm(s.w)}×{cm(s.h)} ס"מ · {project.thickness} מ"מ · ניצול {s.used}%</figcaption></figure>)}</div>
