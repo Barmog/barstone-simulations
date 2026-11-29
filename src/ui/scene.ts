@@ -326,11 +326,31 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   for (const q of project.pieces.filter(isVertical)) {
     const host = q.host ? byId.get(q.host) : undefined; if (!host || !q.side) continue;
     const e = hostEdge(host, q.side), pls = plsOf(q.id), len = q.kind === 'splash' ? q.w : Math.min(q.w, e.len), o0 = q.off || 0, splash = q.kind === 'splash', n = Math.max(1, Math.ceil(len / 200));
-    const g = new THREE.BoxGeometry(len, q.h, T, n, 1, 1), pos = g.attributes.position, uv = g.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) { const [u, v] = uvAt(q, pls, pos.getX(i) + len / 2, q.h / 2 - pos.getY(i)); uv.setXY(i, u, v); }
+    // חלון בחיפוי: חור אמיתי באבן (הגיד ממשיך סביבו לפי השיבוץ על הלוח), וזכוכית מאחוריו
+    const wins = splash ? project.cutouts.filter((c) => c.pieceId === q.id && c.kind === 'window') : [];
+    let g: THREE.BufferGeometry;
+    if (wins.length) {
+      const shp = new THREE.Shape(); shp.moveTo(-len / 2, -q.h / 2); shp.lineTo(len / 2, -q.h / 2); shp.lineTo(len / 2, q.h / 2); shp.lineTo(-len / 2, q.h / 2);
+      for (const c of wins) { const h = new THREE.Path(), x0 = c.x - len / 2, y0 = q.h / 2 - c.y - c.h; h.moveTo(x0, y0); h.lineTo(x0, y0 + c.h); h.lineTo(x0 + c.w, y0 + c.h); h.lineTo(x0 + c.w, y0); shp.holes.push(h); }
+      g = new THREE.ExtrudeGeometry(shp, { depth: T, bevelEnabled: false }); g.translate(0, 0, -T / 2);
+    } else g = new THREE.BoxGeometry(len, q.h, T, n, 1, 1);
+    const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) { const [u, v] = uvAt(q, pls, pos.getX(i) + len / 2, q.h / 2 - pos.getY(i)); uv[i * 2] = u; uv[i * 2 + 1] = v; }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.scale(S, S, S);
     const m = new THREE.Mesh(g, stone), y0 = splash ? H : 0, hh = splash ? q.h : Math.min(q.h, H - T);
     m.position.set((e.x + e.dx * (o0 + len / 2) - (e.nx * T) / 2) * S, (y0 + hh / 2) * S, (e.y + e.dy * (o0 + len / 2) - (e.ny * T) / 2) * S); if (!splash) m.scale.y = hh / q.h; if (e.dy) m.rotation.y = -Math.PI / 2; add(m);
+    for (const c of wins) {
+      // זכוכית בגוון שמיים ומסגרת אלומיניום דקה, כדי שייראה כמו חלון אמיתי
+      const glassMat = new THREE.MeshStandardMaterial({ color: 0x9fc4dd, roughness: 0.08, metalness: 0.25, emissive: 0x6f9fc2, emissiveIntensity: 0.45 });
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.4, metalness: 0.7 }), F = 30;
+      const a = o0 + c.x + c.w / 2, yc = y0 + q.h - c.y - c.h / 2, back = (d: number) => [(e.x + e.dx * a + e.nx * d) * S, (e.y + e.dy * a + e.ny * d) * S] as const;
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry((c.w - F) * S, (c.h - F) * S), glassMat); const [gx, gz] = back(6); glass.position.set(gx, yc * S, gz); if (e.dy) glass.rotation.y = -Math.PI / 2; add(glass);
+      for (const [w, h, dx, dy] of [[c.w, F, 0, (c.h - F) / 2], [c.w, F, 0, -(c.h - F) / 2], [F, c.h, (c.w - F) / 2, 0], [F, c.h, -(c.w - F) / 2, 0], [F * 0.6, c.h - F, 0, 0]] as const) {
+        const fr = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, 12 * S), frameMat), [fx, fz] = back(4);
+        fr.position.set(fx + e.dx * dx * S, (yc + dy) * S, fz + e.dy * dx * S); if (e.dy) fr.rotation.y = -Math.PI / 2; add(fr);
+      }
+    }
   }
 
   // --- מכשירים: קולט אדים מעל הכיריים, וטור גבוה (תנור + מקרר) בקצה הפנוי של הקיר הארוך ---

@@ -288,3 +288,21 @@ describe('אישור אחרי מדידה', () => {
     expect(approvalHash({ ...p, thickness: 20 })).not.toBe(h);
   });
 });
+
+describe('חלון בחיפוי', () => {
+  it('מנוכה מהמטר הרץ, נבדק מול פס צר, ונשאר בתוך החלק על הלוח', async () => {
+    const { runningMeters } = await import('../src/core/pricing');
+    const p = fromTemplate('straight'), host = p.pieces.find((q) => !q.host)!;
+    const sp = piece({ kind: 'splash', name: 'חיפוי קיר', x: 0, y: 0, w: 2500, h: 1670, host: host.id, side: 'back', aprons: [] });
+    const win = { id: 'w1', pieceId: sp.id, kind: 'window' as const, name: 'חלון', x: 750, y: 670, w: 1000, h: 800 };
+    const pr = { ...p, pieces: [...p.pieces, sp], cutouts: [...p.cutouts, win] };
+    const rm = runningMeters(pr), splashRow = rm.rows.find((r) => r.id === sp.id)!, ded = rm.rows.find((r) => r.id === 'win-w1')!;
+    expect(splashRow.rm).toBeCloseTo(2.5 * 2.5);
+    expect(ded.rm).toBeCloseTo(-1 * 2); // רוחב 1 מ' × מקדם כפול (גובה 80)
+    expect(rm.extras.find((x) => x.id === 'window')?.qty).toBe(1);
+    expect(check(pr, nest(pr)).filter((i) => i.cutoutId === 'w1' && i.level === 'error')).toEqual([]);
+    const tight = { ...pr, cutouts: pr.cutouts.map((c) => (c.id === 'w1' ? { ...c, y: 1670 - 800 - 30 } : c)) };
+    expect(check(tight, nest(tight)).some((i) => i.cutoutId === 'w1' && i.level === 'error')).toBe(true);
+    assertValid(pr);
+  });
+});

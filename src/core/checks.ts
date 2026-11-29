@@ -49,6 +49,17 @@ export function check(p: Project, nest: NestResult): Issue[] {
     const a0 = lx ? c.x : c.y, aLen = lx ? c.w : c.h, b0 = lx ? c.y : c.x, bLen = lx ? c.h : c.w;
     const setAlong = (v: number) => (lx ? { x: Math.round(v) } : { y: Math.round(v) });
     const setAcross = (v: number) => (lx ? { y: Math.round(v) } : { x: Math.round(v) });
+    if (c.kind === 'window') {
+      // חלון בחיפוי: צריך פס אבן בכל צד; פס צר נשבר בחיתוך ובהובלה
+      const sides = [['משמאל', c.x], ['מימין', q.w - c.x - c.w], ['למעלה', c.y], ['למטה (מעל המשטח)', q.h - c.y - c.h]] as const;
+      if (c.w >= q.w - 2 * RIM || c.h >= q.h) { out.push({ id: `win-big-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: 'החלון גדול מהחיפוי', detail: `חלון ${c.w}×${c.h} מ"מ לא נכנס בחיפוי ${q.w}×${q.h}.` }); continue; }
+      for (const [where, v] of sides) {
+        if (v <= 0) continue; // חלון שמגיע עד הקצה (למשל עד התקרה) — אין פס, וזה בסדר
+        if (v < RIM) out.push({ id: `win-${where}-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: `פס אבן של ${Math.round(v)} מ"מ ${where} לחלון`, detail: 'פס צר מ-5 ס"מ נשבר בחיתוך ובהובלה. מזיזים את החלון, מגדילים אותו עד הקצה, או מקטינים.' });
+        else if (v < 100) out.push({ id: `win-${where}-${c.id}`, level: 'warn', cutoutId: c.id, pieceId: q.id, title: `פס אבן צר ${where} לחלון`, detail: `נשארים ${Math.round(v)} מ"מ. אפשר, אבל עדיף לפחות 10 ס"מ.` });
+      }
+      continue;
+    }
     if (c.kind === 'faucet' || c.kind === 'hole') {
       if (b0 < 25 || b0 + bLen > wid - 25 || a0 < 25 || a0 + aLen > len - 25) out.push({ id: `hole-${c.id}`, level: 'warn', cutoutId: c.id, pieceId: q.id, title: `${name} קרוב מדי לקצה`, detail: 'נדרשים לפחות 25 מ"מ אבן סביב קידוח כדי שלא ייסדק.', fix: { label: 'הזז פנימה', apply: patchCut(c.id, () => ({ ...setAlong(clamp(a0, 25, len - aLen - 25)), ...setAcross(clamp(b0, 25, wid - bLen - 25)) })) } });
       continue;

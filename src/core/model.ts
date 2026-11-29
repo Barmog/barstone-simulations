@@ -3,7 +3,8 @@
 
 export type Side = 'back' | 'front' | 'left' | 'right';
 export type PieceKind = 'counter' | 'island' | 'splash' | 'waterfall' | 'panel';
-export type CutoutKind = 'sink' | 'cooktop' | 'faucet' | 'hole';
+/** window = חלון בחיפוי: x לאורך החיפוי מתחילתו, y מהקצה העליון של החיפוי (כמו בשאר החלקים). */
+export type CutoutKind = 'sink' | 'cooktop' | 'faucet' | 'hole' | 'window';
 export interface Pt { x: number; y: number }
 
 export type Corner = 'tl' | 'tr' | 'br' | 'bl';
@@ -152,7 +153,7 @@ export const pieceLen = (p: Piece) => (longIsX(p) ? p.w : p.h);
 export const pieceWid = (p: Piece) => (longIsX(p) ? p.h : p.w);
 
 export const KIND_HE: Record<PieceKind, string> = { counter: 'משטח', island: 'אי', splash: 'חיפוי קיר', waterfall: 'מפל', panel: 'פאנל' };
-export const CUT_HE: Record<CutoutKind, string> = { sink: 'כיור', cooktop: 'כיריים', faucet: 'חור ברז', hole: 'פתח' };
+export const CUT_HE: Record<CutoutKind, string> = { sink: 'כיור', cooktop: 'כיריים', faucet: 'חור ברז', hole: 'פתח', window: 'חלון' };
 export const SIDE_HE: Record<Side, string> = { back: 'אחורי', front: 'קדמי', left: 'שמאל', right: 'ימין' };
 
 /** אותיות A, B, C… לחלקים לפי הסדר. */

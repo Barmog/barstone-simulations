@@ -1,6 +1,6 @@
 // שרטוטים למסמך: לוח עם תמונת האבן האמיתית ופריסת החלקים (כתמונה, כדי שייכנס גם ל-PDF), ושרטוט פרופיל קנט.
-import { Project, letter } from '../core/model';
-import { NestResult } from '../core/nesting';
+import { CUT_HE, Project, letter } from '../core/model';
+import { NestResult, isBody, localToSlab } from '../core/nesting';
 
 const imgCache = new Map<string, Promise<HTMLImageElement | null>>();
 const loadImg = (url: string) => { if (!imgCache.has(url)) imgCache.set(url, new Promise((res) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = url; })); return imgCache.get(url)!; };
@@ -22,6 +22,16 @@ export async function slabImages(project: Project, nest: NestResult, stoneUrl: s
       g.lineWidth = 3; g.strokeStyle = p.extra ? COLORS.extra : p.attached ? COLORS.edge : COLORS.cut; g.setLineDash(p.attached ? [10, 6] : []);
       g.strokeRect(p.body.x * k, p.body.y * k, p.body.w * k, p.body.h * k); g.setLineDash([]);
       for (const st of p.strips) { g.strokeStyle = COLORS.miter; g.lineWidth = 2; g.strokeRect(st.rect.x * k, st.rect.y * k, st.rect.w * k, st.rect.h * k); }
+      // פתחים שנחתכים מהחלק (כיור, כיריים, חלון בחיפוי) — במקום המדויק על הלוח
+      const piece = project.pieces.find((q) => q.id === p.pieceId);
+      if (piece && isBody(p)) for (const c of project.cutouts.filter((x) => x.pieceId === piece.id && x.kind !== 'faucet')) {
+        const pts = [[c.x, c.y], [c.x + c.w, c.y], [c.x + c.w, c.y + c.h], [c.x, c.y + c.h]].map(([lx, ly]) => localToSlab(piece, p, lx, ly));
+        const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y), x0 = Math.max(p.body.x, Math.min(...xs)), x1 = Math.min(p.body.x + p.body.w, Math.max(...xs)), y0 = Math.max(p.body.y, Math.min(...ys)), y1 = Math.min(p.body.y + p.body.h, Math.max(...ys));
+        if (x1 - x0 < 2 || y1 - y0 < 2) continue;
+        g.fillStyle = c.kind === 'window' ? 'rgba(207,227,240,.92)' : 'rgba(255,255,255,.9)'; g.fillRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k);
+        g.lineWidth = 2; g.strokeStyle = COLORS.cut; g.strokeRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k);
+        if ((x1 - x0) * k > 70 && (y1 - y0) * k > 30) { const fs2 = Math.max(11, Math.min(18, (y1 - y0) * k * 0.18)); g.font = `500 ${fs2}px Heebo, Arial`; g.fillStyle = '#1b1a18'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`${c.name || CUT_HE[c.kind]} \u200E${Math.round(c.w)}×${Math.round(c.h)}\u200E`, ((x0 + x1) / 2) * k, ((y0 + y1) / 2) * k); }
+      }
       if (Math.min(p.body.w, p.body.h) * k < 26) continue;
       const cx = (p.body.x + p.body.w / 2) * k, cy = (p.body.y + p.body.h / 2) * k, name = p.extra ? (p.extra === 'צוקל' ? 'צוקל' : 'כיור') : `${letter(idx.get(p.pieceId) ?? 0)}${p.segs > 1 ? p.seg + 1 : ''}`;
       const fs = Math.max(13, Math.min(30, Math.min(p.body.w, p.body.h) * k * 0.2));
