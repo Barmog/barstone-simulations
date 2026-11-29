@@ -1,7 +1,9 @@
 // טופס ייצור: מה שהמפעל צריך אחרי שההדמיה אושרה במדידה — רשימת חיתוך, חיבורים, ומיקום כל חלק על הלוח.
-import { useState } from 'react';
-import { CUT_HE, Piece, Project, SIDE_HE, corners, isVertical, letter, longIsX, pieceLen } from '../core/model';
-import { NestResult, isBody } from '../core/nesting';
+import { useEffect, useState } from 'react';
+import { CUT_HE, Piece, Project, SIDE_HE, Side, corners, hostEdge, isVertical, letter, longIsX, pieceLen } from '../core/model';
+import type { Focus } from './render';
+import type { Finish } from '../data/lucente';
+import { NestResult, isBody, plTurn } from '../core/nesting';
 import { Issue } from '../core/checks';
 import { Approval } from '../data/repo';
 import { cm } from './util';
@@ -11,18 +13,37 @@ const tag = (project: Project, id: string) => letter(project.pieces.findIndex((q
 const when = (s: string) => new Date(s).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' });
 
 /** כל החיבורים בהזמנה: בתוך משטח, בפינה, ומפלים. */
+/** מאיפה מסתכלים על החלק: מהצד הרחוק מהקיר (אי — מהחזית). */
+const OUT: Record<Side, [number, number]> = { back: [0, 1], front: [0, -1], left: [1, 0], right: [-1, 0] };
+/** נקודת המבט לתקריב: על קו החיבור, קרוב לקצה הגלוי (מול המצלמה). */
+function seamFocus(key: string, a: [number, number], b: [number, number], out: [number, number]): Focus {
+  const [far, near] = (a[0] - b[0]) * out[0] + (a[1] - b[1]) * out[1] > 0 ? [b, a] : [a, b], L = Math.hypot(near[0] - far[0], near[1] - far[1]) || 1;
+  const k = Math.max(0.5, 1 - 150 / L); // כ-15 ס"מ מהקצה הקדמי
+  return { key, x: far[0] + (near[0] - far[0]) * k, y: far[1] + (near[1] - far[1]) * k, dx: (near[0] - far[0]) / L, dy: (near[1] - far[1]) / L, ox: out[0], oy: out[1] };
+}
+
 export function jointRows(project: Project, nest: NestResult | null) {
-  const rows: { key: string; where: string; type: string; at: string; len: number; note: string }[] = [];
+  const rows: { key: string; where: string; type: string; at: string; len: number; note: string; focus?: Focus }[] = [];
+  const outOf = (p: Piece): [number, number] => (p.wall ? OUT[p.wall] : [0, 1]);
+  // בפינה: מסתכלים מהכיוון שבו קו החיבור יוצא אל הקצה הגלוי (של המשטח או של הרגל)
+  const along = (d: [number, number], a: [number, number], b: [number, number]) => (Math.abs(d[0] * a[0] + d[1] * a[1]) >= Math.abs(d[0] * b[0] + d[1] * b[1]) ? a : b);
   for (const j of nest?.joints || []) {
     const p = project.pieces.find((q) => q.id === j.pieceId); if (!p) continue;
     const lx = longIsX(p), wid = lx ? p.h : p.w;
     const through = project.cutouts.find((c) => c.pieceId === p.id && c.kind !== 'faucet' && (lx ? j.at > c.x && j.at < c.x + c.w : j.at > c.y && j.at < c.y + c.h));
     rows.push({ key: `j-${p.id}-${j.at}`, where: `${tag(project, p.id)} · ${p.name}`, type: 'חיבור ישר', at: `${mm(j.at)} מ"מ מ${isVertical(p) ? 'תחילת החלק' : lx ? 'הקצה השמאלי' : 'הקצה האחורי'} (נשאר ${mm(pieceLen(p) - j.at)})`, len: wid,
-      note: through ? `עובר במרכז ${CUT_HE[through.kind]}: אורך הדבקה קצר` : '' });
+      note: through ? `עובר במרכז ${CUT_HE[through.kind]}: אורך הדבקה קצר` : '',
+      focus: isVertical(p) ? undefined : seamFocus(`j-${p.id}-${j.at}`, lx ? [p.x + j.at, p.y] : [p.x, p.y + j.at], lx ? [p.x + j.at, p.y + p.h] : [p.x + p.w, p.y + j.at], outOf(p)) });
   }
-  for (const c of corners(project)) rows.push({ key: `c-${c.a.id}-${c.b.id}`, where: `${tag(project, c.a.id)} ↔ ${tag(project, c.b.id)} · ${c.a.name} / ${c.b.name}`, type: c.miter ? 'פינה · גרונג 45°' : 'פינה · חיבור ישר', at: 'בפינה', len: Math.hypot(c.x2 - c.x1, c.y2 - c.y1), note: c.miter ? 'חיתוך אלכסוני בשני החלקים' : '' });
-  for (const w of project.pieces.filter((q) => q.kind === 'waterfall' && q.host)) { const h = project.pieces.find((q) => q.id === w.host); if (h) rows.push({ key: `w-${w.id}`, where: `${tag(project, h.id)} ↔ ${tag(project, w.id)} · ${h.name} / ${w.name}`, type: 'מפל · גרונג 45°', at: `צד ${SIDE_HE[w.side!]}`, len: w.w, note: 'המשך גיד מהמשטח למפל' }); }
+  for (const c of corners(project)) rows.push({ key: `c-${c.a.id}-${c.b.id}`, where: `${tag(project, c.a.id)} ↔ ${tag(project, c.b.id)} · ${c.a.name} / ${c.b.name}`, type: c.miter ? 'פינה · גרונג 45°' : 'פינה · חיבור ישר', at: 'בפינה', len: Math.hypot(c.x2 - c.x1, c.y2 - c.y1), note: c.miter ? 'חיתוך אלכסוני בשני החלקים' : '', focus: seamFocus(`c-${c.a.id}-${c.b.id}`, [c.x1, c.y1], [c.x2, c.y2], along([c.x2 - c.x1, c.y2 - c.y1], outOf(c.a), outOf(c.b))) });
+  for (const w of project.pieces.filter((q) => q.kind === 'waterfall' && q.host)) { const h = project.pieces.find((q) => q.id === w.host); if (h) rows.push({ key: `w-${w.id}`, where: `${tag(project, h.id)} ↔ ${tag(project, w.id)} · ${h.name} / ${w.name}`, type: 'מפל · גרונג 45°', at: `צד ${SIDE_HE[w.side!]}`, len: w.w, note: 'המשך גיד מהמשטח למפל', focus: fallFocus(`w-${w.id}`, h, w.side!, outOf(h)) }); }
   return rows;
+}
+
+/** מפל: הפינה שבה המשטח פוגש את המפל, מהצד הגלוי. */
+function fallFocus(key: string, h: Piece, side: Side, out: [number, number]): Focus {
+  const e = hostEdge(h, side), a: [number, number] = [e.x, e.y], b: [number, number] = [e.x + e.dx * e.len, e.y + e.dy * e.len];
+  const f = seamFocus(key, a, b, out); return { ...f, ox: e.nx * 0.8 + out[0] * 0.6, oy: e.ny * 0.8 + out[1] * 0.6, fall: true };
 }
 
 export function CutList({ project, nest, stoneName }: { project: Project; nest: NestResult | null; stoneName: string }) {
@@ -55,7 +76,7 @@ export function SlabTable({ project, nest, slab }: { project: Project; nest: Nes
   const s = nest.slabs[slab], body = s.placements.filter(isBody), other = s.placements.filter((p) => !isBody(p));
   return (
     <table className="parts tight"><thead><tr><th>חלק</th><th>מידה על הלוח</th><th>X</th><th>Y</th><th>כיוון</th></tr></thead><tbody>
-      {body.map((pl) => { const p = project.pieces.find((q) => q.id === pl.pieceId); return <tr key={pl.key}><td><b className="mono">{tag(project, pl.pieceId)}{pl.segs > 1 ? pl.seg + 1 : ''}</b> {p?.name}{pl.attached ? ' · צמוד למשטח' : ''}</td><td className="mono">{mm(pl.body.w)}×{mm(pl.body.h)}{pl.strips.length ? ` +${pl.strips.length} קנט` : ''}</td><td className="mono">{mm(pl.body.x)}</td><td className="mono">{mm(pl.body.y)}</td><td>{pl.rot ? 'מסובב 90°' : 'לאורך'}</td></tr>; })}
+      {body.map((pl) => { const p = project.pieces.find((q) => q.id === pl.pieceId); return <tr key={pl.key}><td><b className="mono">{tag(project, pl.pieceId)}{pl.segs > 1 ? pl.seg + 1 : ''}</b> {p?.name}{pl.attached ? ' · צמוד למשטח' : ''}</td><td className="mono">{mm(pl.body.w)}×{mm(pl.body.h)}{pl.strips.length ? ` +${pl.strips.length} קנט` : ''}</td><td className="mono">{mm(pl.body.x)}</td><td className="mono">{mm(pl.body.y)}</td><td>{plTurn(pl) ? `מסובב ${plTurn(pl) * 90}°` : 'לאורך'}</td></tr>; })}
       {other.map((pl) => <tr key={pl.key}><td>{pl.extra || `קנט ${SIDE_HE[pl.stripOf!]}`} · <span className="mono">{tag(project, pl.pieceId)}</span></td><td className="mono">{mm(pl.block.w)}×{mm(pl.block.h)}</td><td className="mono">{mm(pl.block.x)}</td><td className="mono">{mm(pl.block.y)}</td><td>—</td></tr>)}
       <tr className="sum"><td>לוח {slab + 1} · {cm(s.w)}×{cm(s.h)} ס"מ</td><td>ניצולת {s.used}%</td><td /><td /><td /></tr>
     </tbody></table>
@@ -90,6 +111,39 @@ export function ApprovePanel({ issues, nest, approval, valid, signedBy, defaultN
       </div>
       <label className="row chk"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />המידות, הפתחים והחיבורים אומתו במדידה בשטח</label>
       <button className="btn primary big" disabled={busy || !sure || by.trim().length < 2 || blocks.length > 0} onClick={() => onApprove(by.trim(), note.trim())}>{busy ? <span className="spin" /> : 'אישור לייצור והפקת הטופס'}</button>
+    </div>
+  );
+}
+
+/** תקריבי חיבורים: תמונה מקרוב של כל חיבור, כמו שייראה במטבח (גיד, קו ההדבקה, הקנט). */
+export function useJointShots(project: Project | null, nest: NestResult | null, stoneUrl: string, finish: Finish, W = 1200, H = 800) {
+  const [shots, setShots] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false);
+  const key = project ? JSON.stringify([project.pieces, project.cutouts, project.counterH, project.thickness, project.apronH, nest?.joints, nest?.slabs.map((s) => s.placements.map((p) => [p.key, p.slab, p.block, p.rot, p.pivot])), stoneUrl, finish]) : '';
+  useEffect(() => {
+    if (!project) return; let live = true;
+    const focus = jointRows(project, nest).flatMap((r) => (r.focus ? [r.focus] : []));
+    if (!focus.length) { setShots({}); return; }
+    setBusy(true);
+    const t = setTimeout(async () => {
+      const { renderJoints } = await import('./render');
+      const s = await renderJoints(project, nest, stoneUrl, focus, W, H, finish); if (live) { setShots(s); setBusy(false); }
+    }, 700);
+    return () => { live = false; clearTimeout(t); };
+  }, [key]);
+  return { shots, busy };
+}
+
+export function JointShots({ project, nest, shots, onOpen, max }: { project: Project; nest: NestResult | null; shots: Record<string, string>; onOpen?: (i: number) => void; max?: number }) {
+  const rows = jointRows(project, nest).filter((r) => r.focus).slice(0, max);
+  if (!rows.length) return <p className="fine">אין חיבורים — כל חלק נחתך מלוח אחד.</p>;
+  return (
+    <div className={`jshots ${rows.length <= 4 ? 'few' : ''}`}>
+      {rows.map((r, i) => (
+        <figure key={r.key} className="shot jshot" onClick={onOpen && (() => onOpen(i))} style={onOpen ? { cursor: 'zoom-in' } : undefined}>
+          {shots[r.key] ? <img src={shots[r.key]} alt={r.type} /> : <div className="ph"><span className="spin dark" /></div>}
+          <figcaption><b className="mono">{i + 1}</b> {r.type} · {r.where}{r.note ? ` · ${r.note}` : ''}</figcaption>
+        </figure>
+      ))}
     </div>
   );
 }

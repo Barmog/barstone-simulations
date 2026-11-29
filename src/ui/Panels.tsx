@@ -11,6 +11,7 @@ import { OrderStatus, STATUS_HE, isLocal, repo, stoneLabel } from '../data/repo'
 import { Compare } from './Compare';
 import { Modal } from './Home';
 import { SlabCropper } from './SlabCropper';
+import { JointShots, jointRows, useJointShots } from './Production';
 import { Quad, detectQuad, landscape, warp } from './slabWarp';
 import { ai, applyDraft, localAssist } from '../ai';
 import { Step, go, useStore } from '../store';
@@ -289,6 +290,7 @@ export function LeftPanel() {
       </div>
       <div className="mute" style={{ fontSize: 13 }}>{stoneLabel(stone)} · {project.thickness} מ"מ · {project.apronH ? `קנט ${project.apronH} מ"מ` : 'בלי קנט'}</div>
     </section>
+    <SummaryJoints project={project} />
     <button className="btn primary" onClick={() => { flush(); go(`/o/${order.id}/doc`); }}><Icon.doc />מסמך ללקוח</button>
     <button className="btn" onClick={() => { flush(); go(`/o/${order.id}/doc?prod`); }}>{order.approval && order.approval.hash === approvalHash(project) ? '✓ טופס ייצור מאושר' : order.approval ? 'שונה אחרי האישור · אישור מחדש' : 'אישור אחרי מדידה · טופס ייצור'}</button>
     {order.odoo_name && <div className="mute" style={{ fontSize: 12.5 }}>מקושר להזמנה {order.odoo_name} ב-Odoo</div>}
@@ -471,5 +473,31 @@ export function RightPanel({ onClose }: { onClose?: () => void }) {
         ))}
       </section>
     </aside>
+  );
+}
+
+/** בסיכום: תקריב של כל חיבור (בתוך משטח, פינה, מפל) — לוחצים על תמונה להגדלה. */
+function SummaryJoints({ project }: { project: Project }) {
+  const nest = useStore((s) => s.nest), stone = useStone(), [open, setOpen] = useState<number | null>(null);
+  const { shots, busy } = useJointShots(project, nest, stone.url, stoneFinish(project, stone.en), 1500, 1000);
+  const rows = jointRows(project, nest).filter((r) => r.focus);
+  if (!rows.length) return null;
+  const r = open !== null ? rows[open] : null;
+  return (
+    <section>
+      <div className="row"><span className="cap">חיבורים מקרוב</span><span className="sp" />{busy && <span className="spin dark" />}<span className="mute mono" style={{ fontSize: 12 }}>{rows.length}</span></div>
+      <JointShots project={project} nest={nest} shots={shots} onOpen={setOpen} />
+      {r && open !== null && <Modal title={`חיבור ${open + 1} · ${r.type}`} onClose={() => setOpen(null)} wide>
+        <div className="jbig">
+          {shots[r.key] ? <img src={shots[r.key]} alt={r.type} /> : <div className="ph" style={{ aspectRatio: '3 / 2', display: 'grid', placeItems: 'center' }}><span className="spin dark" /></div>}
+          <div className="mute" style={{ fontSize: 13.5 }}>{r.where} · {r.at} · אורך {Math.round(r.len)} מ"מ{r.note ? ` · ${r.note}` : ''}</div>
+          <div className="row">
+            <button className="btn sm" disabled={open === 0} onClick={() => setOpen(open - 1)}>→ הקודם</button>
+            <span className="sp" style={{ flex: 1 }} /><span className="mono mute">{open + 1} / {rows.length}</span><span className="sp" style={{ flex: 1 }} />
+            <button className="btn sm" disabled={open === rows.length - 1} onClick={() => setOpen(open + 1)}>הבא ←</button>
+          </div>
+        </div>
+      </Modal>}
+    </section>
   );
 }

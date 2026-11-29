@@ -17,6 +17,8 @@ export interface Placement {
   /** הבלוק כולו (גוף + פסי קנט צמודים). */
   block: Rect;
   rot: boolean;
+  /** סיבוב נוסף של 180° סביב מרכז הבלוק (פי 2 מהמרכז) — יחד עם rot נותן 0/90/180/270. */
+  pivot?: [number, number];
   /** מספר המקטע ומספר המקטעים (חלק ארוך מהלוח מתפצל עם חיבור). */
   seg: number;
   segs: number;
@@ -205,6 +207,23 @@ function place(bl: Block, r: Rect & { rot: boolean }, slab: number, o: Opts): Pl
   return [host, { key: `${q.id}|${bl.seg}`, pieceId: q.id, slab, body: rect, block: rect, rot: r.rot, seg: bl.seg, segs: bl.segs, off: sp.start - s0, len: sp.end - sp.start, strips: [], attached: bl.key, map }];
 }
 
+/** רבעי סיבוב של סידור ידני (0..3); תאימות לאחור לשדה rot הישן. */
+export const turnOf = (m: { rot?: boolean; turn?: number }) => (m.turn ?? (m.rot ? 1 : 0)) & 3;
+/** רבעי הסיבוב של שיבוץ קיים. */
+export const plTurn = (pl: Placement) => (pl.rot ? 1 : 0) + (pl.pivot ? 2 : 0);
+
+const flipRect = (r: Rect, X: number, Y: number): Rect => ({ x: X - r.x - r.w, y: Y - r.y - r.h, w: r.w, h: r.h });
+/** סיבוב 180° של הבלוק במקומו: הגוף, הקנטים והחיפוי מתהפכים סביב מרכז הבלוק. */
+function turn180(pls: Placement[], r: Rect): Placement[] {
+  const X = 2 * r.x + r.w, Y = 2 * r.y + r.h;
+  return pls.map((pl) => {
+    const out: Placement = { ...pl, body: flipRect(pl.body, X, Y), block: pl.map ? flipRect(pl.block, X, Y) : pl.block, strips: pl.strips.map((st) => ({ side: st.side, rect: flipRect(st.rect, X, Y) })) };
+    if (pl.map) { const m = pl.map; out.map = [-m[0], -m[1], -m[2], -m[3], X - m[4], Y - m[5]]; }
+    else out.pivot = [X, Y];
+    return out;
+  });
+}
+
 function pack(blocks: Block[], o: Opts, manual: Manual = {}, bookmatch = false) {
   const slabs: { mr: ReturnType<typeof maxRects>; placements: Placement[] }[] = [];
   const unplaced: Block[] = [];
@@ -214,10 +233,11 @@ function pack(blocks: Block[], o: Opts, manual: Manual = {}, bookmatch = false) 
   const fixed = new Set<string>();
   for (const bl of blocks) {
     const m = manual[bl.key]; if (!m || !fits(bl)) continue;
-    const rot = !!m.rot && !bl.lock, w = rot ? bl.H : fullL(bl), h = rot ? fullL(bl) : bl.H;
+    const t = turnOf(m), rot = t % 2 === 1 && !bl.lock, w = rot ? bl.H : fullL(bl), h = rot ? fullL(bl) : bl.H;
     if (w > o.W || h > o.H) continue;
     const r = { x: Math.round(Math.max(0, Math.min(o.W - w, m.x))), y: Math.round(Math.max(0, Math.min(o.H - h, m.y))), w, h, rot }, s = slabAt(Math.max(0, Math.min(40, Math.round(m.slab))));
-    s.mr.take(r); s.placements.push(...place(bl, r, slabs.indexOf(s), o)); fixed.add(bl.key);
+    const pls = place(bl, r, slabs.indexOf(s), o);
+    s.mr.take(r); s.placements.push(...(t >= 2 ? turn180(pls, r) : pls)); fixed.add(bl.key);
   }
   // בוק־מאץ': חלק עם חיבור נחתך מזוג לוחות (A ו-B במראה), והמקטע השני יושב במקום המשלים — כך הגיד נפתח כמו ספר על החיבור
   if (bookmatch) {
@@ -305,14 +325,16 @@ export function segLocal(p: Piece, pl: Placement): Rect {
 /** נקודה מקומית בחלק → נקודה על הלוח (למיפוי טקסטורה מדויק = רצף גידים אמיתי). */
 export function localToSlab(p: Piece, pl: Placement, lx: number, ly: number): { x: number; y: number } {
   if (pl.map) { const m = pl.map; return { x: m[0] * lx + m[1] * ly + m[4], y: m[2] * lx + m[3] * ly + m[5] }; }
-  const s = segLocal(p, pl), sameAxis = longIsX(p) !== pl.rot;
-  if (sameAxis) return { x: pl.body.x + (lx - s.x), y: pl.body.y + (ly - s.y) };
-  return { x: pl.body.x + (ly - s.y), y: pl.body.y + pl.body.h - (lx - s.x) };
+  const s = segLocal(p, pl), sameAxis = longIsX(p) !== pl.rot, v = pl.pivot, b = v ? flipRect(pl.body, v[0], v[1]) : pl.body;
+  const pt = sameAxis ? { x: b.x + (lx - s.x), y: b.y + (ly - s.y) } : { x: b.x + (ly - s.y), y: b.y + b.h - (lx - s.x) };
+  return v ? { x: v[0] - pt.x, y: v[1] - pt.y } : pt;
 }
 
 /** מטריצת SVG שממפה את תמונת הלוח (במ"מ) אל מיקום המקטע (ox,oy = ראשית החלק במרחב היעד). */
 export function slabToLocalMatrix(p: Piece, pl: Placement, ox = 0, oy = 0): string {
-  const s = segLocal(p, pl), sameAxis = longIsX(p) !== pl.rot;
-  if (sameAxis) return `matrix(1,0,0,1,${ox + s.x - pl.body.x},${oy + s.y - pl.body.y})`;
-  return `matrix(0,1,-1,0,${ox + s.x + pl.body.h + pl.body.y},${oy + s.y - pl.body.x})`;
+  const s = segLocal(p, pl), sameAxis = longIsX(p) !== pl.rot, v = pl.pivot, b = v ? flipRect(pl.body, v[0], v[1]) : pl.body;
+  // SVG: x' = a·x + c·y + e, y' = b·x + d·y + f
+  let [a, bb, c, d, e, f] = sameAxis ? [1, 0, 0, 1, ox + s.x - b.x, oy + s.y - b.y] : [0, 1, -1, 0, ox + s.x + b.h + b.y, oy + s.y - b.x];
+  if (v) [a, bb, c, d, e, f] = [-a, -bb, -c, -d, a * v[0] + c * v[1] + e, bb * v[0] + d * v[1] + f];
+  return `matrix(${a},${bb},${c},${d},${e},${f})`;
 }
