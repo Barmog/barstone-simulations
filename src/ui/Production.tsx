@@ -137,7 +137,7 @@ export function JointShots({ project, nest, shots, onOpen, max }: { project: Pro
   const rows = jointRows(project, nest).filter((r) => r.focus).slice(0, max);
   if (!rows.length) return <p className="fine">אין חיבורים — כל חלק נחתך מלוח אחד.</p>;
   return (
-    <div className={`jshots ${rows.length <= 4 ? 'few' : ''}`}>
+    <div className={`jshots ${rows.length <= 2 ? 'few' : ''}`}>
       {rows.map((r, i) => (
         <figure key={r.key} className="shot jshot" onClick={onOpen && (() => onOpen(i))} style={onOpen ? { cursor: 'zoom-in' } : undefined}>
           {shots[r.key] ? <img src={shots[r.key]} alt={r.type} /> : <div className="ph"><span className="spin dark" /></div>}
