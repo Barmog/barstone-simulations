@@ -391,3 +391,5 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border-radius: 5px; backgrou
 .prodslabs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; } .prodslabs figure { margin: 0; display: flex; flex-direction: column; gap: 8px; } .prodslabs img { width: 100%; border: 1px solid #1b1a18; }
 .prodslabs.one { grid-template-columns: 1.4fr 1fr; } .prodslabs.one figure { display: contents; }
 .prodhead { display: grid; grid-template-columns: repeat(4, 1fr) auto; gap: 14px; align-items: center; margin-bottom: 14px; } .prodhead div { display: flex; flex-direction: column; } .prodhead small { color: #8c857b; font-size: 12px; } .prodhead b { font-size: 17px; }
+/* חלון בחיפוי */
+.win-box { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: rgba(0,0,0,.03); box-shadow: inset 0 0 0 1px rgba(0,0,0,.06); }

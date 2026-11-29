@@ -372,6 +372,26 @@ function Inspector() {
           return <div className="field"><span>חיבורים{js.length ? ' (ס"מ מתחילת החלק)' : ' · אין חיבור בחלק הזה'}</span>
             {js.length > 0 && <div className="grid2">{js.map((at, n) => <div key={n} className="row" style={{ gap: 4 }}><Num label={`חיבור ${n + 1}`} value={at} min={30} onChange={(v) => up({ jointAt: js.map((x, i) => (i === n ? Math.min(L - 30, v) : x)) })} /><button className="link" title="הסרת החיבור" style={{ alignSelf: 'flex-end', padding: '0 4px 8px' }} onClick={() => up({ jointAt: js.filter((_, i) => i !== n) })}>×</button></div>)}</div>}
             <div className="row" style={{ flexWrap: 'wrap', gap: 10 }}><button className="chip" disabled={L < 400} onClick={add}>+ חיבור</button>{p.jointAt !== undefined && <button className="link" style={{ fontSize: 12.5 }} onClick={() => up({ jointAt: undefined })}>חזרה לחיבור אוטומטי</button>}<span className="mute" style={{ fontSize: 12 }}>אפשר גם לגרור את קו החיבור בשרטוט.</span></div></div>; })()}
+        {p.kind === 'splash' && (() => {
+          // חלון בחיפוי: מידות ומיקום. נחתך מהלוח, הגיד ממשיך סביבו, ומנוכה מהמטר הרץ
+          const wins = project.cutouts.filter((c) => c.pieceId === p.id && c.kind === 'window');
+          const setWin = (id: string, patch: { w?: number; h?: number; x?: number; fromFloor?: number }) => apply((pr) => ({ ...pr, cutouts: pr.cutouts.map((c) => {
+            if (c.id !== id) return c;
+            const w = Math.max(100, Math.min(p.w, patch.w ?? c.w)), h = Math.max(100, Math.min(p.h, patch.h ?? c.h));
+            const x = Math.max(0, Math.min(p.w - w, patch.x ?? c.x)), bottom = Math.max(0, Math.min(p.h - h, patch.fromFloor ?? p.h - c.y - c.h));
+            return { ...c, w, h, x, y: p.h - bottom - h };
+          }) }), `win-${id}`);
+          const addWin = () => { const w = Math.min(1000, p.w - 200), h = Math.min(800, p.h - 300), bottom = Math.min(200, p.h - h); const c: Cutout = { id: uid('c'), pieceId: p.id, kind: 'window', name: 'חלון', x: Math.round((p.w - w) / 2), y: Math.round(p.h - bottom - h), w, h }; apply((pr) => ({ ...pr, cutouts: [...pr.cutouts, c] })); };
+          return <div className="field"><span>חלון בחיפוי{wins.length ? '' : ' · נחתך מהלוח והגיד ממשיך סביבו'}</span>
+            {wins.map((c, n) => <div key={c.id} className="win-box">
+              <div className="row"><b style={{ fontSize: 13 }}>חלון {wins.length > 1 ? n + 1 : ''}</b><span className="sp" /><button className="link" onClick={() => apply((pr) => ({ ...pr, cutouts: pr.cutouts.filter((x) => x.id !== c.id) }))}>הסרה</button></div>
+              <div className="grid2"><Num label="רוחב החלון" value={c.w} min={100} onChange={(v) => setWin(c.id, { w: v })} /><Num label="גובה החלון" value={c.h} min={100} onChange={(v) => setWin(c.id, { h: v })} /></div>
+              <div className="grid2"><Num label="מרחק מתחילת החיפוי" value={c.x} min={0} onChange={(v) => setWin(c.id, { x: v })} /><Num label="גובה מהמשטח" value={p.h - c.y - c.h} min={0} onChange={(v) => setWin(c.id, { fromFloor: v })} /></div>
+              <small className="mute">נשאר מעל החלון {cm(c.y)} ס"מ · מימין {cm(p.w - c.x - c.w)} · משמאל {cm(c.x)}</small>
+            </div>)}
+            <div className="chips"><button className="chip" disabled={p.w < 400 || p.h < 400} onClick={addWin}>+ חלון</button></div>
+          </div>;
+        })()}
         <div className="chips"><button className={`chip ${p.grainLock ? 'on' : ''}`} onClick={() => up({ grainLock: !p.grainLock })}>{p.grainLock ? 'כיוון גיד נעול' : 'גיד חופשי (מותר לסובב)'}</button></div>
         {p.outline && !p.chamfers?.length && <div className="note">החלק בצורה לא מלבנית (מה-DXF). שינוי מידות יהפוך אותו למלבן.</div>}
       </section>

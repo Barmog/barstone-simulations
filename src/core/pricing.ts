@@ -5,6 +5,7 @@
 // · חיפוי ומפל: הגובה הוא ה"רוחב" (חיפוי 60 = רגיל, חיפוי עד התקרה = כפול).
 // · פינה נספרת פעמיים: ב-L של 3 על 4 מטר (כל צלע עד הקיר) מחשבים 7 מטר.
 // · קנט: תוספת נפרדת לפי מטר אורך. כיור בנוי: תוספת. פתחים (כיור קנוי, כיריים, ברז): בלי תוספת.
+// · חלון בחיפוי (זמני, ממתין לאישור איציק): מנכים רוחב החלון × המקדם לפי גובה החלון, ופתח החלון נרשם כתוספת עבודה.
 import { PLINTH_H, Piece, Project, Side, isVertical, longIsX, pieceLen, pieceWid } from './model';
 
 export function rmFactor(widthMm: number): number {
@@ -30,11 +31,19 @@ export function cornerAdd(p: Project, x: Piece): number {
   return add;
 }
 
-export interface RmRow { id: string; name: string; len: number; wid: number; factor: number; rm: number; corner?: number }
+export interface RmRow { id: string; name: string; len: number; wid: number; factor: number; rm: number; corner?: number; deduct?: boolean }
+/** איך מחשבים חלון בחיפוי. 'deduct' = מנכים רוחב × מקדם לפי גובה החלון; 'none' = החיפוי נספר מלא. */
+export const WINDOW_RULE: 'deduct' | 'none' = 'deduct';
 export interface Extra { id: string; name: string; qty: number; unit: string }
 export function runningMeters(p: Project): { rows: RmRow[]; total: number; extras: Extra[] } {
   const row = (id: string, name: string, len: number, wid: number, corner = 0): RmRow => { const factor = rmFactor(wid); return { id, name, len: len + corner, wid, factor, rm: ((len + corner) / 1000) * factor, corner: corner || undefined }; };
   const rows = p.pieces.map((q) => (q.kind === 'waterfall' ? row(q.id, q.name, p.counterH, q.w) : row(q.id, q.name, pieceLen(q), pieceWid(q), cornerAdd(p, q))));
+  // חלון בחיפוי: שורת ניכוי (מטר רץ שלילי) מתחת לחיפוי
+  for (const c of p.cutouts.filter((x) => x.kind === 'window')) {
+    const q = p.pieces.find((x) => x.id === c.pieceId); if (!q || WINDOW_RULE !== 'deduct') continue;
+    const f = rmFactor(c.h), at = rows.findIndex((r) => r.id === q.id);
+    rows.splice(at + 1, 0, { id: `win-${c.id}`, name: `חלון ב${q.name} (ניכוי)`, len: c.w, wid: c.h, factor: f, rm: -(c.w / 1000) * f, deduct: true });
+  }
   if (p.plinthStone && p.cabinets) { const len = p.pieces.filter((q) => !isVertical(q) && q.kind !== 'panel').reduce((s, q) => s + (q.kind === 'island' ? 2 * (q.w + q.h) : pieceLen(q)), 0); if (len) rows.push(row('plinth', 'צוקל מאבן', len, PLINTH_H)); }
   const extras: Extra[] = [];
   // קנט לא נספר בצלע שיש עליה מפל (המפל הוא הסיום שלה)
@@ -43,5 +52,7 @@ export function runningMeters(p: Project): { rows: RmRow[]; total: number; extra
   if (apron) extras.push({ id: 'apron', name: `קנט ${p.apronH / 10} ס"מ`, qty: +(apron / 1000).toFixed(2), unit: 'מטר' });
   const built = p.cutouts.filter((c) => c.kind === 'sink' && c.built);
   if (built.length) extras.push({ id: 'built', name: 'כיור בנוי', qty: built.length, unit: built.length > 1 ? 'כיורים' : 'כיור' });
+  const wins = p.cutouts.filter((c) => c.kind === 'window').length;
+  if (wins) extras.push({ id: 'window', name: 'פתח חלון בחיפוי', qty: wins, unit: wins > 1 ? 'חלונות' : 'חלון' });
   return { rows, total: rows.reduce((s, r) => s + r.rm, 0), extras };
 }

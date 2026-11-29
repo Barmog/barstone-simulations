@@ -2,7 +2,7 @@
 // אפשר לגרור חלק על הלוח, לסובב אותו ולהעביר אותו ללוח אחר — שאר החלקים מסתדרים סביבו.
 import { useRef, useState } from 'react';
 import { letter } from '../core/model';
-import { Placement } from '../core/nesting';
+import { Placement, isBody, localToSlab } from '../core/nesting';
 import { useStore } from '../store';
 import { useStone } from './util';
 
@@ -52,6 +52,10 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
                     onPointerDown={readOnly ? undefined : (e) => { const t = (p.attached && all.find((x) => x.key === p.attached)) || p, svg = e.currentTarget.ownerSVGElement!; svg.setPointerCapture(e.pointerId); start.current = { key: t.key, sx: e.clientX, sy: e.clientY, k: s.w / svg.getBoundingClientRect().width, pl: t, moved: false }; setPick(t.key); select({ type: 'piece', id: t.pieceId }); }}>
                     <rect x={p.body.x} y={p.body.y} width={p.body.w} height={p.body.h} fill={err ? 'rgba(229,72,77,.3)' : on ? 'rgba(180,155,116,.22)' : 'transparent'} stroke={err ? '#E5484D' : on ? '#B49B74' : p.stripOf ? '#E0428F' : p.extra ? '#5B7FD6' : p.attached ? '#C08A2E' : '#1f8f5a'} strokeDasharray={p.attached ? '28 14' : undefined} strokeWidth={on || err ? 14 : 7} />
                     {p.strips.map((st, m) => <rect key={m} x={st.rect.x} y={st.rect.y} width={st.rect.w} height={st.rect.h} fill="rgba(224,66,143,.16)" stroke="#E0428F" strokeWidth={5} />)}
+                    {(() => { const piece = project.pieces.find((q) => q.id === p.pieceId); if (!piece || !isBody(p)) return null;
+                      // חלון בחיפוי (ופתחים אחרים) — במקום שבו הוא נחתך מהלוח
+                      return project.cutouts.filter((c) => c.pieceId === piece.id && c.kind === 'window').map((c) => { const pts = [[c.x, c.y], [c.x + c.w, c.y + c.h]].map(([lx, ly]) => localToSlab(piece, p, lx, ly)); const x0 = Math.max(p.body.x, Math.min(pts[0].x, pts[1].x)), x1 = Math.min(p.body.x + p.body.w, Math.max(pts[0].x, pts[1].x)), y0 = Math.max(p.body.y, Math.min(pts[0].y, pts[1].y)), y1 = Math.min(p.body.y + p.body.h, Math.max(pts[0].y, pts[1].y));
+                        return x1 - x0 > 2 && y1 - y0 > 2 ? <rect key={c.id} x={x0} y={y0} width={x1 - x0} height={y1 - y0} fill="rgba(207,227,240,.85)" stroke="#1b1a18" strokeWidth={5} strokeDasharray="22 14" pointerEvents="none" /> : null; }); })()}
                     {manual[p.key] && <circle cx={p.body.x + 36} cy={p.body.y + 36} r={16} fill="#B49B74" stroke="#fff" strokeWidth={6} />}
                     {!small && <g style={{ direction: 'ltr' }} textAnchor="middle" pointerEvents="none">
                       <rect x={p.body.x + p.body.w / 2 - 85} y={p.body.y + p.body.h / 2 - 80} width={170} height={112} rx={30} fill="#1B1A18" />
