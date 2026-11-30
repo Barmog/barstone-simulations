@@ -4,7 +4,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { CABINETS, FAUCETS, FINISHES, FLOORS, GLASS, Swatch, WALLS, faucetById } from '../core/catalog';
 import { factorHe, runningMeters } from '../core/pricing';
 import { exportNestDxf } from '../core/dxf';
-import { SLAB, Attach, attachPiece, rotatePiece, reshape, fitKids, CORNER_HE, Corner, CUT_HE, Cutout, CutoutKind, KIND_HE, Piece, Project, SEAT_DEPTH, SIDE_HE, Side, UPPER_HE, UpperStyle, bounds, chairCount, cornerExt, setSplash, isVertical, letter, piece as mkPiece, pieceLen, sinkNet, uid, upperBottom } from '../core/model';
+import { SLAB, corners, Attach, attachPiece, rotatePiece, reshape, fitKids, CORNER_HE, Corner, CUT_HE, Cutout, CutoutKind, KIND_HE, Piece, Project, SEAT_DEPTH, SIDE_HE, Side, UPPER_HE, UpperStyle, bounds, chairCount, cornerExt, setSplash, isVertical, letter, piece as mkPiece, pieceLen, sinkNet, uid, upperBottom } from '../core/model';
 import { upgrades } from '../core/upgrades';
 import { approvalHash } from '../core/approval';
 import { OrderStatus, STATUS_HE, isLocal, repo, stoneLabel } from '../data/repo';
@@ -248,6 +248,10 @@ export function LeftPanel() {
         <button className="chip" onClick={() => set({ pieces: project.pieces.map((q) => ({ ...q, grainLock: true })) })}>נעל גיד בכל החלקים</button>
         <button className="chip" onClick={() => set({ pieces: project.pieces.map((q) => ({ ...q, grainLock: false })) })}>שחרר גיד (חיסכון)</button>
       </div>
+      {corners(project).length > 0 && <div className="chips">
+        <button className="chip" onClick={() => { const legs = new Set(corners(project).map((c) => c.b.id)); set({ pieces: project.pieces.map((q) => (legs.has(q.id) ? { ...q, corner: 'miter' as const } : q)) }); }}>כל הפינות בגרונג 45°</button>
+        <button className="chip" onClick={() => { const legs = new Set(corners(project).map((c) => c.b.id)); set({ pieces: project.pieces.map((q) => (legs.has(q.id) ? { ...q, corner: 'butt' as const } : q)) }); }}>כל הפינות בחיבור ישר</button>
+      </div>}
       <button className="btn sm" onClick={dxf}><Icon.download />ייצוא תוכנית החיתוך ל-DXF</button>
     </section>
     <section>
