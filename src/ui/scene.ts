@@ -137,12 +137,13 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     }
     // --- קנט ---
     // חלק בצורה קטומה: הקנט הולך לאורך צלעות המתאר, כולל האלכסון
-    const edgesOf = (): ReturnType<typeof hostEdge>[] => {
+    const edgesOf = (): (ReturnType<typeof hostEdge> & { fall0?: boolean; fall1?: boolean })[] => {
       const free = p.aprons.filter((sd) => !project.pieces.some((w) => w.kind === 'waterfall' && w.host === p.id && w.side === sd));
       if (!p.chamfers?.length || !p.outline) return free.map((sd) => {
         // הקנט נעצר בעובי האבן לפני המפל (שם הוא פוגש את המפל בגרונג)
-        const e = hostEdge(p, sd), lead = falls.includes(e.dx ? 'left' : 'back') ? T : 0, tail = falls.includes(e.dx ? 'right' : 'front') ? T : 0;
-        return { ...e, x: e.x + e.dx * lead, y: e.y + e.dy * lead, len: e.len - lead - tail };
+        // הקנט ממשיך עד הפינה ונפגש עם המפל בגרונג 45° (גם בפינה האנכית)
+        const e = hostEdge(p, sd);
+        return { ...e, fall0: falls.includes(e.dx ? 'left' : 'back'), fall1: falls.includes(e.dx ? 'right' : 'front') };
       });
       const o = p.outline; return o.flatMap((a, i) => {
         const b = o[(i + 1) % o.length], len = Math.hypot(b.x - a.x, b.y - a.y), dx = (b.x - a.x) / len, dy = (b.y - a.y) / len, nx = dy, ny = -dx;
@@ -154,7 +155,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
       // הקנט בגובה מלא (עד פני המשטח): גרונג 45° למשטח למעלה, וגרונג 45° בפינה שבה נפגשים שני קנטים
       const A = project.apronH, n = Math.max(1, Math.ceil(e.len / 120)), mtr = !p.outline;
       const meets = (x: number, y: number) => es.some((o) => o !== e && [[o.x, o.y], [o.x + o.dx * o.len, o.y + o.dy * o.len]].some(([qx, qy]) => Math.abs(qx - x) < 1.5 && Math.abs(qy - y) < 1.5));
-      const m0 = mtr && meets(e.x, e.y), m1 = mtr && meets(e.x + e.dx * e.len, e.y + e.dy * e.len);
+      const m0 = mtr && (!!e.fall0 || meets(e.x, e.y)), m1 = mtr && (!!e.fall1 || meets(e.x + e.dx * e.len, e.y + e.dy * e.len));
       const g = new THREE.BoxGeometry(e.len, mtr ? A : A - T, T, n, 1, 1), pos = g.attributes.position, uv = g.attributes.uv as THREE.BufferAttribute, hh = mtr ? A : A - T;
       // הגיד "מתקפל" מהמשטח אל הקנט: נקודה בעומק k מתחת לפני המשטח לוקחת את הגיד שנמצא k פנימה מהצלע — כמו גרונג אמיתי
       for (let i = 0; i < pos.count; i++) { const a = pos.getX(i) + e.len / 2, k = hh / 2 - pos.getY(i) + (mtr ? 0 : T), lx = e.x - p.x + e.dx * a - e.nx * k, ly = e.y - p.y + e.dy * a - e.ny * k, [u, v] = uvAt(p, pls, lx, ly); uv.setXY(i, u, v); }
@@ -172,7 +173,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
         g.computeVertexNormals();
         // קווי הגרונג: לאורך הפינה העליונה, ובפינה האנכית בין שני קנטים
         const ln = new THREE.Mesh(new THREE.BoxGeometry(e.len * S, 1 * S, 1 * S), seam); ln.position.set((e.x + (e.dx * e.len) / 2) * S, (H - 0.4) * S, (e.y + (e.dy * e.len) / 2) * S); ln.rotation.y = -Math.atan2(e.dy, e.dx); group.add(ln);
-        if (m1) { const v = new THREE.Mesh(new THREE.BoxGeometry(1 * S, A * S, 1 * S), seam); v.position.set((e.x + e.dx * e.len) * S, (H - A / 2) * S, (e.y + e.dy * e.len) * S); group.add(v); }
+        for (const [on, at] of [[m1, e.len], [!!e.fall0, 0]] as const) if (on) { const v = new THREE.Mesh(new THREE.BoxGeometry(1 * S, A * S, 1 * S), seam); v.position.set((e.x + e.dx * at) * S, (H - A / 2) * S, (e.y + e.dy * at) * S); group.add(v); }
       }
       add(m);
     } }
@@ -389,6 +390,25 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
       const P = g.attributes.position, top = hh * S;
       for (let i = 0; i < P.count; i++) { const d = -((P.getX(i) - e.x * S) * e.nx + (P.getZ(i) - e.y * S) * e.ny); if (P.getY(i) > top - d - 1e-6) P.setY(i, Math.max(0, top - d)); }
       g.computeVertexNormals();
+      // קנט בצלע הסמוכה (למשל חזית האי): בגובה הקנט המפל נחתך ב-45° גם בקצה, ונפגש עם הקנט בפינה האנכית
+      const A = project.apronH, side0: Side = e.dx ? 'left' : 'back', side1: Side = e.dx ? 'right' : 'front';
+      const cap0 = A > T && host.aprons.includes(side0) && o0 < 1, cap1 = A > T && host.aprons.includes(side1) && o0 + len > e.len - 1;
+      if (cap0 || cap1) {
+        for (let i = 0; i < P.count; i++) if (P.getY(i) > (H - A) * S) P.setY(i, (H - A) * S); // גוף המפל עד תחתית הקנט
+        g.computeVertexNormals();
+        const c = new THREE.BoxGeometry(len, A, T, n, 1, 1), cp = c.attributes.position, cu = new Float32Array(cp.count * 2);
+        for (let i = 0; i < cp.count; i++) { const [u, v] = uvAt(q, pls, cp.getX(i) + len / 2, A / 2 - cp.getY(i)); cu[i * 2] = u; cu[i * 2 + 1] = v; }
+        c.setAttribute('uv', new THREE.BufferAttribute(cu, 2)); c.scale(S, S, S);
+        const cm = new THREE.Object3D(); cm.position.set((e.x + e.dx * (o0 + len / 2) - (e.nx * T) / 2) * S, (H - A / 2) * S, (e.y + e.dy * (o0 + len / 2) - (e.ny * T) / 2) * S); if (e.dy) cm.rotation.y = -Math.PI / 2; cm.updateMatrix(); c.applyMatrix4(cm.matrix);
+        const C = c.attributes.position, a0 = o0 * S, a1 = (o0 + len) * S;
+        for (let i = 0; i < C.count; i++) {
+          const rx = C.getX(i) - e.x * S, rz = C.getZ(i) - e.y * S, d = -(rx * e.nx + rz * e.ny); let a = rx * e.dx + rz * e.dy;
+          if (C.getY(i) > top - d - 1e-6) C.setY(i, top - d);
+          if (cap0 && a < a0 + d) a = a0 + d; if (cap1 && a > a1 - d) a = a1 - d;
+          C.setX(i, e.x * S + e.dx * a - e.nx * d); C.setZ(i, e.y * S + e.dy * a - e.ny * d);
+        }
+        c.computeVertexNormals(); add(new THREE.Mesh(c, stone));
+      }
       // קו הגרונג: דק, על הפינה העליונה
       const ln = new THREE.Mesh(new THREE.BoxGeometry((e.dx ? len : 1.4) * S, 1.4 * S, (e.dx ? 1.4 : len) * S), seam);
       ln.position.set((e.x + e.dx * (o0 + len / 2)) * S, (hh - 0.5) * S, (e.y + e.dy * (o0 + len / 2)) * S); group.add(ln);
