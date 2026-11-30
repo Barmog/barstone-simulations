@@ -120,7 +120,7 @@ export interface Project {
   faucet?: string;
   faucetFinish?: string;
   /** סידור ידני על הלוחות: מפתח שיבוץ → לוח ומיקום. שאר החלקים מסתדרים סביבם. */
-  manual?: Record<string, { slab: number; x: number; y: number; rot?: boolean; turn?: number }>;
+  manual?: Record<string, { slab: number; x: number; y: number; rot?: boolean; turn?: number; cx?: number; cy?: number }>;
   notes: string;
   source: 'manual' | 'dxf' | 'plan' | 'template';
 }

@@ -15,13 +15,16 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
   const idx = new Map(project.pieces.map((p, i) => [p.id, i])), byId = new Map(project.pieces.map((p) => [p.id, p]));
   const all = nest.slabs.flatMap((s) => s.placements), cur = all.find((p) => p.key === pick), bad = new Set(nest.overlaps), manual = project.manual || {};
   const canRot = (pl: Placement) => !!pl.extra || !!pl.stripOf || !byId.get(pl.pieceId)?.grainLock;
-  const put = (pl: Placement, patch: Partial<{ slab: number; x: number; y: number; turn: number }>) => apply((p) => ({ ...p, manual: { ...(p.manual || {}), [pl.key]: { slab: pl.slab, x: pl.block.x, y: pl.block.y, turn: plTurn(pl), ...patch } } }), `nest-${pl.key}`);
+  const put = (pl: Placement, patch: Partial<{ slab: number; x: number; y: number; turn: number; cx: number; cy: number }>) => apply((p) => ({ ...p, manual: { ...(p.manual || {}), [pl.key]: { slab: pl.slab, x: pl.block.x, y: pl.block.y, turn: plTurn(pl), ...patch } } }), `nest-${pl.key}`);
   // סיבוב ב-90° בכל לחיצה (גיד נעול: 180°), סביב מרכז החלק — החלק נשאר במקומו על הלוח
   // חלק שארוך מרוחב הלוח לא נעמד ב-90°: עוברים ישר ל-180°
   const fits90 = (pl: Placement) => pl.block.h <= nest.slabs[pl.slab].w && pl.block.w <= nest.slabs[pl.slab].h;
   const turn = (pl: Placement) => {
-    const step = canRot(pl) && fits90(pl) ? 1 : 2, b = pl.block, swap = step % 2 === 1;
-    put(pl, { turn: (plTurn(pl) + step) % 4, x: swap ? Math.round(b.x + (b.w - b.h) / 2) : b.x, y: swap ? Math.round(b.y + (b.h - b.w) / 2) : b.y });
+    const step = canRot(pl) && fits90(pl) ? 1 : 2, b = pl.block, swap = step % 2 === 1, sl = nest.slabs[pl.slab], mg = project.margin;
+    // מרכז "עוגן" נשמר בין הסיבובים: אם החלק נדחק פנימה ליד שפת הלוח, הוא חוזר בדיוק למקומו בסיבוב הבא
+    const m = manual[pl.key], cx = m?.cx ?? b.x + b.w / 2, cy = m?.cy ?? b.y + b.h / 2, w = swap ? b.h : b.w, h = swap ? b.w : b.h;
+    const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(Math.max(lo, hi), v)));
+    put(pl, { turn: (plTurn(pl) + step) % 4, cx, cy, x: clamp(cx - w / 2, mg, sl.w - mg - w), y: clamp(cy - h / 2, mg, sl.h - mg - h) });
   };
   const free = (key?: string) => apply((p) => { if (!key) return { ...p, manual: undefined }; const m = { ...(p.manual || {}) }; delete m[key]; return { ...p, manual: Object.keys(m).length ? m : undefined }; });
   // הצמדה: לרשת של ס"מ, לשולי הלוח ולקצוות של חלקים אחרים (עם מרווח מסור)
