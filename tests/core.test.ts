@@ -290,15 +290,15 @@ describe('אישור אחרי מדידה', () => {
 });
 
 describe('חלון בחיפוי', () => {
-  it('מנוכה מהמטר הרץ, נבדק מול פס צר, ונשאר בתוך החלק על הלוח', async () => {
+  it('מחולק לפסים במטר הרץ, נבדק מול פס צר, ונשאר בתוך החלק על הלוח', async () => {
     const { runningMeters } = await import('../src/core/pricing');
     const p = fromTemplate('straight'), host = p.pieces.find((q) => !q.host)!;
     const sp = piece({ kind: 'splash', name: 'חיפוי קיר', x: 0, y: 0, w: 2500, h: 1670, host: host.id, side: 'back', aprons: [] });
     const win = { id: 'w1', pieceId: sp.id, kind: 'window' as const, name: 'חלון', x: 750, y: 670, w: 1000, h: 800 };
     const pr = { ...p, pieces: [...p.pieces, sp], cutouts: [...p.cutouts, win] };
-    const rm = runningMeters(pr), splashRow = rm.rows.find((r) => r.id === sp.id)!, ded = rm.rows.find((r) => r.id === 'win-w1')!;
-    expect(splashRow.rm).toBeCloseTo(2.5 * 2.5);
-    expect(ded.rm).toBeCloseTo(-1 * 2); // רוחב 1 מ' × מקדם כפול (גובה 80)
+    const rm = runningMeters(pr), mine = rm.rows.filter((r) => r.id.startsWith(sp.id));
+    // צדדים 1.5 מ' בגובה 167 (פי 2.5) + מעל החלון 67 (רגיל) + מתחת 20 (שליש)
+    expect(mine.reduce((t, r) => t + r.rm, 0)).toBeCloseTo(1.5 * 2.5 + 1 + 1 / 3);
     expect(rm.extras.find((x) => x.id === 'window')?.qty).toBe(1);
     expect(check(pr, nest(pr)).filter((i) => i.cutoutId === 'w1' && i.level === 'error')).toEqual([]);
     const tight = { ...pr, cutouts: pr.cutouts.map((c) => (c.id === 'w1' ? { ...c, y: 1670 - 800 - 30 } : c)) };
@@ -356,4 +356,22 @@ it('ארבעה סיבובים של חלק בשרטוט מחזירים אותו �
   const b = p.pieces.find((x) => x.id === id)!;
   expect([b.x, b.y, b.w, b.h]).toEqual([a.x, a.y, a.w, a.h]);
   for (const [x, y] of cs) { expect(Math.abs(x - (a.x + a.w / 2))).toBeLessThanOrEqual(0.5); expect(Math.abs(y - (a.y + a.h / 2))).toBeLessThanOrEqual(0.5); }
+});
+
+describe('חלון בחיפוי: פסים סביב החלון, כל פס לפי הגובה שלו', () => {
+  it('חיפוי 250×160 עם חלון 100×80: צדדים פי 2.5, מעל ומתחת לפי הגובה', async () => {
+    const { runningMeters } = await import('../src/core/pricing');
+    const p = fromTemplate('straight'); const host = p.pieces.find((q) => q.kind !== 'splash')!;
+    p.pieces = [host, piece({ kind: 'splash', name: 'חיפוי', x: 0, y: 0, w: 2500, h: 1600, host: host.id, side: 'back', aprons: [] })];
+    const sp = p.pieces[1]; p.cutouts = [{ id: 'w1', pieceId: sp.id, kind: 'window', x: 750, y: 400, w: 1000, h: 800 } as any];
+    const r = runningMeters(p).rows.filter((x) => x.name.startsWith('חיפוי'));
+    const get = (k: string) => r.find((x) => x.name.includes(k))!;
+    expect(get('צדי').rm).toBeCloseTo(1.5 * 2.5, 6); expect(get('מעל').rm).toBeCloseTo(1, 6); expect(get('מתחת').rm).toBeCloseTo(1, 6);
+    expect(r.reduce((s, x) => s + x.rm, 0)).toBeCloseTo(5.75, 6);
+  });
+  it('חלון נמוך (פס 15 ס"מ מתחתיו) = שליש, ופס עליון 65 = רגיל', async () => {
+    const { windowStrips } = await import('../src/core/pricing');
+    const st = windowStrips(piece({ kind: 'splash', name: 'x', x: 0, y: 0, w: 2000, h: 1600, aprons: [] }), [{ x: 0, y: 650, w: 900, h: 800 }]);
+    expect(st).toEqual([{ kind: 'above', len: 900, wid: 650 }, { kind: 'below', len: 900, wid: 150 }, { kind: 'full', len: 1100, wid: 1600 }]);
+  });
 });

@@ -375,7 +375,7 @@ function Inspector() {
             {js.length > 0 && <div className="grid2">{js.map((at, n) => <div key={n} className="row" style={{ gap: 4 }}><Num label={`חיבור ${n + 1}`} value={at} min={30} onChange={(v) => up({ jointAt: js.map((x, i) => (i === n ? Math.min(L - 30, v) : x)) })} /><button className="link" title="הסרת החיבור" style={{ alignSelf: 'flex-end', padding: '0 4px 8px' }} onClick={() => up({ jointAt: js.filter((_, i) => i !== n) })}>×</button></div>)}</div>}
             <div className="row" style={{ flexWrap: 'wrap', gap: 10 }}><button className="chip" disabled={L < 400} onClick={add}>+ חיבור</button>{p.jointAt !== undefined && <button className="link" style={{ fontSize: 12.5 }} onClick={() => up({ jointAt: undefined })}>חזרה לחיבור אוטומטי</button>}<span className="mute" style={{ fontSize: 12 }}>אפשר גם לגרור את קו החיבור בשרטוט.</span></div></div>; })()}
         {p.kind === 'splash' && (() => {
-          // חלון בחיפוי: מידות ומיקום. נחתך מהלוח, הגיד ממשיך סביבו, ומנוכה מהמטר הרץ
+          // חלון בחיפוי: מידות ומיקום. נחתך מהלוח, הגיד ממשיך סביבו; במטר רץ החיפוי מתחלק לפסים סביב החלון
           const wins = project.cutouts.filter((c) => c.pieceId === p.id && c.kind === 'window');
           const setWin = (id: string, patch: { w?: number; h?: number; x?: number; fromFloor?: number }) => apply((pr) => ({ ...pr, cutouts: pr.cutouts.map((c) => {
             if (c.id !== id) return c;
