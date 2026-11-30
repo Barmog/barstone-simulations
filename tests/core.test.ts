@@ -225,7 +225,8 @@ describe('ממצאי הבדיקה', () => {
     const before = runningMeters(p).extras.find((x) => x.id === 'apron')?.qty || 0;
     const q = { ...p, pieces: [...p.pieces, piece({ kind: 'waterfall', name: 'מפל', w: isl.h, h: 888, host: isl.id, side: 'left' }), piece({ kind: 'waterfall', name: 'מפל', w: isl.h, h: 888, host: isl.id, side: 'right' })] };
     const after = runningMeters(q).extras.find((x) => x.id === 'apron')?.qty || 0;
-    expect(+(before - after).toFixed(2)).toBeCloseTo(2 * isl.h / 1000, 2);
+    // שתי הצלעות עם המפל יורדות, ומתווספים 4 פסי עיבוי שסוגרים את קצות המפלים (גובה המטבח פחות הקנט)
+    expect(+(before - after).toFixed(2)).toBeCloseTo(2 * isl.h / 1000 - 4 * (p.counterH - p.apronH) / 1000, 2);
   });
   it('פינה מזוהה גם כשהרגל בגובה מלא והמשטח הראשי נצמד לצד שלה', async () => {
     const { corners } = await import('../src/core/model');

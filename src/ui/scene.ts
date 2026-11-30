@@ -1,7 +1,7 @@
 // בניית סצנת התלת־ממד מתוך מודל המטבח. יחידות: מטר. x בתוכנית → x, y בתוכנית → z, גובה → y.
 import { Finish } from '../data/lucente';
 import * as THREE from 'three';
-import { Cutout, PLINTH_H, chamferOutline, Piece, Project, SEAT_DEPTH, Side, UPPER_TOP, chairCount, cornerExt, corners, hostEdge, isVertical, longIsX, upperBottom } from '../core/model';
+import { Cutout, PLINTH_H, chamferOutline, Piece, Project, SEAT_DEPTH, Side, UPPER_TOP, chairCount, cornerExt, corners, fallReturns, hostEdge, isVertical, longIsX, upperBottom } from '../core/model';
 import { NestResult, Placement, Rect, isBody, localToSlab, segLocal } from '../core/nesting';
 import { FINISHES, faucetById, floorById } from '../core/catalog';
 
@@ -92,15 +92,14 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   // חיפוי גבוה (מעל תחתית הארונות העליונים, למשל עד התקרה): בקיר הזה אין ארונות עליונים — אחרת הם מכסים את האבן ואת החלון
   const tallSplash = (p: Piece) => project.pieces.some((q) => q.kind === 'splash' && q.host === p.id && q.side === p.wall && H + q.h > upperBottom(project) + 60);
   const fallsOf = (p: Piece) => project.pieces.filter((w) => w.kind === 'waterfall' && w.host === p.id && w.side).map((w) => w.side!) as Side[];
-  /** חיתוך 45° בתחתית המשטח בצד המפל (קואורדינטות מקומיות: X לאורך, Y מ-0 למטה עד −T, Z לעומק). */
-  const miterTop = (g: THREE.BufferGeometry, p: Piece, sides: Side[]) => {
+  type Edge = ReturnType<typeof hostEdge> & { fall0?: boolean; fall1?: boolean };
+  /** חיתוך 45° בתחתית המשטח לאורך צלעות גרונג (מפל / קנט), גם באלכסון של חלק קטום.
+   *  קואורדינטות מקומיות: X לאורך, Y מ-0 למטה עד −T, Z לעומק. נקודה בעומק t נדחקת פנימה עד מרחק t מהצלע. */
+  const miterTop = (g: THREE.BufferGeometry, p: Piece, edges: Edge[]) => {
     const pos = g.attributes.position;
     for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i), z = pos.getZ(i); const t = Math.min(T, Math.max(0, -pos.getY(i)));
-      for (const sd of sides) {
-        if (sd === 'right' && p.w - x < t) x = p.w - t; if (sd === 'left' && x < t) x = t;
-        if (sd === 'front' && p.h - z < t) z = p.h - t; if (sd === 'back' && z < t) z = t;
-      }
+      let x = pos.getX(i), z = pos.getZ(i); const t = Math.min(T, Math.max(0, -pos.getY(i))); if (t <= 0) continue;
+      for (let pass = 0; pass < 2; pass++) for (const e of edges) { const d = -((x - (e.x - p.x)) * e.nx + (z - (e.y - p.y)) * e.ny); if (d < t) { x -= e.nx * (t - d); z -= e.ny * (t - d); } }
       pos.setX(i, x); pos.setZ(i, z);
     }
     g.computeVertexNormals();
@@ -108,8 +107,23 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
 
   for (const p of flat) {
     const pls = plsOf(p.id), cuts = project.cutouts.filter((c) => c.pieceId === p.id), falls = fallsOf(p);
-    // קנט (עיבוי) מתחבר למשטח בגרונג 45°, בדיוק כמו מפל: המשטח נחתך באלכסון גם בצלעות הקנט
-    const mit = [...falls, ...(project.apronH > T && !p.outline ? p.aprons.filter((sd) => !falls.includes(sd)) : [])];
+    const edgesOf = (): Edge[] => {
+      const free = p.aprons.filter((sd) => !project.pieces.some((w) => w.kind === 'waterfall' && w.host === p.id && w.side === sd));
+      if (!p.chamfers?.length || !p.outline) return free.map((sd) => {
+        // הקנט נעצר בעובי האבן לפני המפל (שם הוא פוגש את המפל בגרונג)
+        // הקנט ממשיך עד הפינה ונפגש עם המפל בגרונג 45° (גם בפינה האנכית)
+        const e = hostEdge(p, sd);
+        return { ...e, fall0: falls.includes(e.dx ? 'left' : 'back'), fall1: falls.includes(e.dx ? 'right' : 'front') };
+      });
+      const o = p.outline; return o.flatMap((a, i) => {
+        const b = o[(i + 1) % o.length], len = Math.hypot(b.x - a.x, b.y - a.y), dx = (b.x - a.x) / len, dy = (b.y - a.y) / len, nx = dy, ny = -dx;
+        const sides: Side[] = [...(ny < -0.3 ? ['back' as Side] : ny > 0.3 ? ['front' as Side] : []), ...(nx < -0.3 ? ['left' as Side] : nx > 0.3 ? ['right' as Side] : [])];
+        return len > 1 && sides.some((sd) => free.includes(sd)) ? [{ ...hostEdge(p, sides[0]), x: p.x + a.x, y: p.y + a.y, dx, dy, nx, ny, len }] : [];
+      });
+    };
+    // קנט (עיבוי) מתחבר למשטח בגרונג 45°, בדיוק כמו מפל: המשטח נחתך באלכסון גם בצלעות הקנט (כולל האלכסון של חלק קטום)
+    const mtr = !p.outline || !!p.chamfers?.length, es = project.apronH > T ? edgesOf() : [];
+    const mit: Edge[] = [...falls.map((sd) => hostEdge(p, sd)), ...(mtr ? es : [])];
     const segs = p.outline || pls.length < 2 ? [{ x: 0, y: 0, w: p.w, h: p.h }] : pls.map((pl) => segLocal(p, pl));
     // --- המשטח עצמו, עם פתחים אמיתיים ---
     const inside = (c: Cutout, s: Rect) => c.x > s.x + 1 && c.y > s.y + 1 && c.x + c.w < s.x + s.w - 1 && c.y + c.h < s.y + s.h - 1;
@@ -139,25 +153,12 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     }
     // --- קנט ---
     // חלק בצורה קטומה: הקנט הולך לאורך צלעות המתאר, כולל האלכסון
-    const edgesOf = (): (ReturnType<typeof hostEdge> & { fall0?: boolean; fall1?: boolean })[] => {
-      const free = p.aprons.filter((sd) => !project.pieces.some((w) => w.kind === 'waterfall' && w.host === p.id && w.side === sd));
-      if (!p.chamfers?.length || !p.outline) return free.map((sd) => {
-        // הקנט נעצר בעובי האבן לפני המפל (שם הוא פוגש את המפל בגרונג)
-        // הקנט ממשיך עד הפינה ונפגש עם המפל בגרונג 45° (גם בפינה האנכית)
-        const e = hostEdge(p, sd);
-        return { ...e, fall0: falls.includes(e.dx ? 'left' : 'back'), fall1: falls.includes(e.dx ? 'right' : 'front') };
-      });
-      const o = p.outline; return o.flatMap((a, i) => {
-        const b = o[(i + 1) % o.length], len = Math.hypot(b.x - a.x, b.y - a.y), dx = (b.x - a.x) / len, dy = (b.y - a.y) / len, nx = dy, ny = -dx;
-        const sides: Side[] = [...(ny < -0.3 ? ['back' as Side] : ny > 0.3 ? ['front' as Side] : []), ...(nx < -0.3 ? ['left' as Side] : nx > 0.3 ? ['right' as Side] : [])];
-        return len > 1 && sides.some((sd) => free.includes(sd)) ? [{ ...hostEdge(p, sides[0]), x: p.x + a.x, y: p.y + a.y, dx, dy, nx, ny, len }] : [];
-      });
-    };
-    if (project.apronH > T) { const es = edgesOf(); for (const e of es) {
+    if (project.apronH > T) { for (const e of es) {
       // הקנט בגובה מלא (עד פני המשטח): גרונג 45° למשטח למעלה, וגרונג 45° בפינה שבה נפגשים שני קנטים
-      const A = project.apronH, n = Math.max(1, Math.ceil(e.len / 120)), mtr = !p.outline;
-      const meets = (x: number, y: number) => es.some((o) => o !== e && [[o.x, o.y], [o.x + o.dx * o.len, o.y + o.dy * o.len]].some(([qx, qy]) => Math.abs(qx - x) < 1.5 && Math.abs(qy - y) < 1.5));
-      const m0 = mtr && (!!e.fall0 || meets(e.x, e.y)), m1 = mtr && (!!e.fall1 || meets(e.x + e.dx * e.len, e.y + e.dy * e.len));
+      const A = project.apronH, n = Math.max(1, Math.ceil(e.len / 120));
+      // בפינה בין שני קנטים החיתוך הוא חצי מזווית הפנייה: 45° בפינה ישרה, 22.5° באלכסון של חלק קטום
+      const meets = (x: number, y: number) => { const o = es.find((o) => o !== e && [[o.x, o.y], [o.x + o.dx * o.len, o.y + o.dy * o.len]].some(([qx, qy]) => Math.abs(qx - x) < 1.5 && Math.abs(qy - y) < 1.5)); if (!o) return 0; const c = Math.max(-1, Math.min(1, e.nx * o.nx + e.ny * o.ny)); return Math.tan(Math.acos(c) / 2); };
+      const k0 = !mtr ? 0 : e.fall0 ? 1 : meets(e.x, e.y), k1 = !mtr ? 0 : e.fall1 ? 1 : meets(e.x + e.dx * e.len, e.y + e.dy * e.len), m1 = k1 > 0;
       const g = new THREE.BoxGeometry(e.len, mtr ? A : A - T, T, n, 1, 1), pos = g.attributes.position, uv = g.attributes.uv as THREE.BufferAttribute, hh = mtr ? A : A - T;
       // הגיד "מתקפל" מהמשטח אל הקנט: נקודה בעומק k מתחת לפני המשטח לוקחת את הגיד שנמצא k פנימה מהצלע — כמו גרונג אמיתי
       for (let i = 0; i < pos.count; i++) { const a = pos.getX(i) + e.len / 2, k = hh / 2 - pos.getY(i) + (mtr ? 0 : T), lx = e.x - p.x + e.dx * a - e.nx * k, ly = e.y - p.y + e.dy * a - e.ny * k, [u, v] = uvAt(p, pls, lx, ly); uv.setXY(i, u, v); }
@@ -169,7 +170,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
         for (let i = 0; i < P.count; i++) {
           const rx = P.getX(i) - e.x * S, rz = P.getZ(i) - e.y * S, d = -(rx * e.nx + rz * e.ny); let a = rx * e.dx + rz * e.dy;
           if (P.getY(i) > top - d - 1e-6) P.setY(i, top - d);
-          if (m0 && a < d) a = d; if (m1 && a > Ls - d) a = Ls - d;
+          if (a < d * k0) a = d * k0; if (a > Ls - d * k1) a = Ls - d * k1;
           P.setX(i, e.x * S + e.dx * a - e.nx * d); P.setZ(i, e.y * S + e.dy * a - e.ny * d);
         }
         g.computeVertexNormals();
@@ -394,24 +395,32 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
       const P = g.attributes.position, top = hh * S;
       for (let i = 0; i < P.count; i++) { const d = -((P.getX(i) - e.x * S) * e.nx + (P.getZ(i) - e.y * S) * e.ny); if (P.getY(i) > top - d - 1e-6) P.setY(i, Math.max(0, top - d)); }
       g.computeVertexNormals();
-      // קנט בצלע הסמוכה (למשל חזית האי): בגובה הקנט המפל נחתך ב-45° גם בקצה, ונפגש עם הקנט בפינה האנכית
-      const A = project.apronH, side0: Side = e.dx ? 'left' : 'back', side1: Side = e.dx ? 'right' : 'front';
-      const cap0 = A > T && host.aprons.includes(side0) && o0 < 1, cap1 = A > T && host.aprons.includes(side1) && o0 + len > e.len - 1;
+      // מפל שפוגש קנט (למשל בחזית האי): הקצה האנכי של המפל נחתך ב-45° לכל הגובה, ופס עיבוי ברוחב הקנט סוגר אותו —
+      // כך המפל נראה מהחזית בעובי הקנט, בלי שרואים את עובי האבן
+      const A = project.apronH, rets = fallReturns(project, q), side0: Side = e.dx ? 'left' : 'back', side1: Side = e.dx ? 'right' : 'front';
+      const cap0 = rets.includes(side0), cap1 = rets.includes(side1), a0 = o0 * S, a1 = (o0 + len) * S;
       if (cap0 || cap1) {
-        for (let i = 0; i < P.count; i++) if (P.getY(i) > (H - A) * S) P.setY(i, (H - A) * S); // גוף המפל עד תחתית הקנט
-        g.computeVertexNormals();
-        const c = new THREE.BoxGeometry(len, A, T, n, 1, 1), cp = c.attributes.position, cu = new Float32Array(cp.count * 2);
-        for (let i = 0; i < cp.count; i++) { const [u, v] = uvAt(q, pls, cp.getX(i) + len / 2, A / 2 - cp.getY(i)); cu[i * 2] = u; cu[i * 2 + 1] = v; }
-        c.setAttribute('uv', new THREE.BufferAttribute(cu, 2)); c.scale(S, S, S);
-        const cm = new THREE.Object3D(); cm.position.set((e.x + e.dx * (o0 + len / 2) - (e.nx * T) / 2) * S, (H - A / 2) * S, (e.y + e.dy * (o0 + len / 2) - (e.ny * T) / 2) * S); if (e.dy) cm.rotation.y = -Math.PI / 2; cm.updateMatrix(); c.applyMatrix4(cm.matrix);
-        const C = c.attributes.position, a0 = o0 * S, a1 = (o0 + len) * S;
-        for (let i = 0; i < C.count; i++) {
-          const rx = C.getX(i) - e.x * S, rz = C.getZ(i) - e.y * S, d = -(rx * e.nx + rz * e.ny); let a = rx * e.dx + rz * e.dy;
-          if (C.getY(i) > top - d - 1e-6) C.setY(i, top - d);
+        for (let i = 0; i < P.count; i++) {
+          const rx = P.getX(i) - e.x * S, rz = P.getZ(i) - e.y * S, d = -(rx * e.nx + rz * e.ny); let a = rx * e.dx + rz * e.dy;
           if (cap0 && a < a0 + d) a = a0 + d; if (cap1 && a > a1 - d) a = a1 - d;
-          C.setX(i, e.x * S + e.dx * a - e.nx * d); C.setZ(i, e.y * S + e.dy * a - e.ny * d);
+          P.setX(i, e.x * S + e.dx * a - e.nx * d); P.setZ(i, e.y * S + e.dy * a - e.ny * d);
         }
-        c.computeVertexNormals(); add(new THREE.Mesh(c, stone));
+        g.computeVertexNormals();
+        for (const end of [cap0 ? 0 : -1, cap1 ? 1 : -1].filter((v) => v >= 0)) {
+          // פס העיבוי: במישור של הקנט הסמוך, מהרצפה עד תחתית הקנט; הגיד "מתקפל" מהמפל אליו
+          const Hr = hh - A, r = new THREE.BoxGeometry(A, Hr, T, 2, Math.max(1, Math.ceil(Hr / 150)), 1), R = r.attributes.position, ru = new Float32Array(R.count * 2);
+          for (let i = 0; i < R.count; i++) {
+            const dn = R.getX(i) + A / 2, y = R.getY(i) + Hr / 2; let da = R.getZ(i) + T / 2; if (dn < da) da = dn; // גרונג בפינה האנכית
+            const a = end ? o0 + len - da : o0 + da, [u, v] = uvAt(q, pls, end ? len - dn : dn, ((hh - y) / hh) * q.h);
+            ru[i * 2] = u; ru[i * 2 + 1] = v; R.setXYZ(i, (e.x + e.dx * a - e.nx * dn) * S, y * S, (e.y + e.dy * a - e.ny * dn) * S);
+          }
+          r.setAttribute('uv', new THREE.BufferAttribute(ru, 2));
+          // המיפוי יכול להפוך את כיוון הפאות: שומרים שהן פונות החוצה
+          const ez = end ? -1 : 1, det = (-e.nx) * (e.dy * ez) - (-e.ny) * (e.dx * ez);
+          if (det > 0) { const ix = r.index!; for (let i = 0; i < ix.count; i += 3) { const b = ix.getX(i + 1); ix.setX(i + 1, ix.getX(i + 2)); ix.setX(i + 2, b); } }
+          r.computeVertexNormals(); add(new THREE.Mesh(r, stone));
+          const vl = new THREE.Mesh(new THREE.BoxGeometry(1 * S, Hr * S, 1 * S), seam); vl.position.set((e.x + e.dx * (end ? o0 + len : o0)) * S, (Hr / 2) * S, (e.y + e.dy * (end ? o0 + len : o0)) * S); group.add(vl);
+        }
       }
       // קו הגרונג: דק, על הפינה העליונה
       const ln = new THREE.Mesh(new THREE.BoxGeometry((e.dx ? len : 1.4) * S, 1.4 * S, (e.dx ? 1.4 : len) * S), seam);

@@ -1,6 +1,6 @@
 // נסטינג: שיבוץ חלקי המטבח על לוחות (ברירת מחדל 3200×1600 מ"מ). ללא תלות בדפדפן.
 // כל חלק נחתך יחד עם פסי הקנט הארוכים שלו כ"בלוק" אחד, כדי שהגיד ימשיך מהמשטח אל הקנט.
-import { Cutout, PLINTH_H, Piece, Project, Side, isVertical, longIsX, pieceLen, pieceWid } from './model';
+import { Cutout, PLINTH_H, Piece, Project, Side, fallReturns, isVertical, longIsX, pieceLen, pieceWid } from './model';
 
 /** מיפוי אפיני מנקודה מקומית בחלק לנקודה על הלוח: x = a·lx + b·ly + e, y = c·lx + d·ly + f. */
 export type Affine = [a: number, b: number, c: number, d: number, e: number, f: number];
@@ -133,6 +133,9 @@ function toBlocks(project: Project, o: Opts): Block[] {
     // קנט בצדדים הקצרים: פס נפרד
     for (const s of aprons.filter((s) => !longSides.includes(s))) blocks.push({ key: `${p.id}|k-${s}`, pieceId: p.id, L: wid, wid: o.apronH, H: o.apronH, seg: 0, segs: 1, off: 0, lock: false, stripsBefore: [], stripsAfter: [], stripOf: s });
   }
+  // מפל שפוגש קנט: פס עיבוי אנכי לסגירת הקצה (ברוחב הקנט, בגובה המפל עד תחתית הקנט)
+  for (const w of project.pieces.filter((q) => q.kind === 'waterfall')) for (const sd of fallReturns(project, w))
+    blocks.push({ key: `${w.id}|k-${sd}`, pieceId: w.id, L: Math.max(100, project.counterH - o.apronH), wid: o.apronH, H: o.apronH, seg: 0, segs: 1, off: 0, lock: false, stripsBefore: [], stripsAfter: [], stripOf: sd });
   // כיור בנוי מאבן: תחתית + 4 דפנות (ובכיור כפול גם מחיצה) נחתכים מהלוח
   for (const c of project.cutouts.filter((c) => c.kind === 'sink' && c.built)) {
     const t = project.thickness, D = 200, parts: [string, number, number][] = [['כיור · תחתית', c.w, c.h], ['כיור · דופן', c.w, D], ['כיור · דופן', c.w, D], ['כיור · דופן', c.h - 2 * t, D], ['כיור · דופן', c.h - 2 * t, D]];

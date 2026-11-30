@@ -312,6 +312,16 @@ export function rotatePiece(pr: Project, id: string): Project {
     cutouts: pr.cutouts.map((c) => (c.pieceId === id ? { ...c, x: Math.round(H - c.y - c.h), y: c.x, w: c.h, h: c.w } : c)) };
 }
 
+/** מפל שפוגש קנט בפינה: הקצה האנכי של המפל נסגר בפס עיבוי (גרונג 45°) ברוחב הקנט, כך שהמפל נראה בעובי הקנט.
+ *  מחזיר את צלעות המשטח (הסמוכות למפל) שבהן יש פס כזה. */
+export function fallReturns(pr: Project, w: Piece): Side[] {
+  const h = w.host ? pr.pieces.find((q) => q.id === w.host) : undefined;
+  if (!h || w.kind !== 'waterfall' || !w.side || pr.apronH <= pr.thickness) return [];
+  const e = hostEdge(h, w.side), o0 = w.off || 0, adj: [Side, boolean][] = e.dx ? [['left', o0 < 1], ['right', o0 + w.w > e.len - 1]] : [['back', o0 < 1], ['front', o0 + w.w > e.len - 1]];
+  const isFall = (sd: Side) => pr.pieces.some((x) => x.kind === 'waterfall' && x.host === h.id && x.side === sd);
+  return adj.filter(([sd, atEnd]) => atEnd && h.aprons.includes(sd) && !isFall(sd)).map(([sd]) => sd);
+}
+
 export type Attach = 'right' | 'left' | 'legRight' | 'legLeft';
 /** משטח חדש שצמוד לחלק קיים: המשך באותו קו (ימינה / שמאלה) או רגל של L שיורדת מהקצה. */
 export function attachPiece(pr: Project, id: string, where: Attach, len = 1000): { project: Project; id: string } | null {

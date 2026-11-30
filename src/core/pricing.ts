@@ -7,7 +7,7 @@
 // · קנט: תוספת נפרדת לפי מטר אורך. כיור בנוי: תוספת. פתחים (כיור קנוי, כיריים, ברז): בלי תוספת.
 // · חלון בחיפוי: החיפוי מתחלק לפסים סביב החלון, וכל פס לפי הגובה שלו — הצדדים בגובה מלא, הפס מתחת לחלון ומעליו כל אחד לפי הגובה שלו.
 //   (חיפוי 250×160 עם חלון 100×80 ופס 40 מתחתיו: 1.5 מ' × 2.5 + 1 מ' × רגיל + 1 מ' × שליש/חצי לפי הפס העליון). פתח החלון נרשם כתוספת עבודה.
-import { PLINTH_H, Piece, Project, Side, isVertical, longIsX, pieceLen, pieceWid } from './model';
+import { PLINTH_H, Piece, Project, Side, fallReturns, isVertical, longIsX, pieceLen, pieceWid } from './model';
 
 export function rmFactor(widthMm: number): number {
   if (widthMm <= 200) return 1 / 3;
@@ -64,7 +64,9 @@ export function runningMeters(p: Project): { rows: RmRow[]; total: number; extra
   // קנט לא נספר בצלע שיש עליה מפל (המפל הוא הסיום שלה)
   const wf = (q: Piece, sd: Side) => p.pieces.some((w) => w.kind === 'waterfall' && w.host === q.id && w.side === sd);
   const apron = p.apronH > 0 ? p.pieces.reduce((s, q) => s + q.aprons.reduce((t, sd) => t + (wf(q, sd) ? 0 : sd === 'front' || sd === 'back' ? q.w : q.h), 0), 0) : 0;
-  if (apron) extras.push({ id: 'apron', name: `קנט ${p.apronH / 10} ס"מ`, qty: +(apron / 1000).toFixed(2), unit: 'מטר' });
+  // פס עיבוי שסוגר את קצה המפל מול קנט: נספר כקנט, בגובה המפל
+  const rets = p.pieces.filter((q) => q.kind === 'waterfall').reduce((t, w) => t + fallReturns(p, w).length * (p.counterH - p.apronH), 0);
+  if (apron + rets) extras.push({ id: 'apron', name: `קנט ${p.apronH / 10} ס"מ`, qty: +((apron + rets) / 1000).toFixed(2), unit: 'מטר' });
   const built = p.cutouts.filter((c) => c.kind === 'sink' && c.built);
   if (built.length) extras.push({ id: 'built', name: 'כיור בנוי', qty: built.length, unit: built.length > 1 ? 'כיורים' : 'כיור' });
   const wins = p.cutouts.filter((c) => c.kind === 'window').length;
