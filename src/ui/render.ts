@@ -85,7 +85,14 @@ export function aimView(v: ViewName, b: Built, cam: THREE.PerspectiveCamera, d: 
 
 /** קיר שעומד בין המצלמה למטבח מוסתר בצילום (כמו בהדמיה מקצועית). */
 export function hideWalls(b: Built, cam: THREE.Camera) {
-  b.group.traverse((o) => { const n = o.userData.wallN as [number, number] | undefined; if (!n) return; const wp = o.getWorldPosition(new THREE.Vector3()); o.visible = (cam.position.x - wp.x) * n[0] + (cam.position.z - wp.z) * n[1] <= 0; });
+  // מבט מלמעלה: הארונות העליונים והקולט מוסתרים, אחרת הם מכסים את המשטח
+  const top = cam.getWorldDirection(new THREE.Vector3()).y < -0.9, wp = new THREE.Vector3();
+  for (const o of b.group.children) {
+    const n = o.userData.wallN as [number, number] | undefined; if (!n) continue;
+    o.getWorldPosition(wp); if (o.userData.upper || o.userData.tall) { const bb = new THREE.Box3().setFromObject(o); bb.getCenter(wp); }
+    const behind = (cam.position.x - wp.x) * n[0] + (cam.position.z - wp.z) * n[1] > (o.userData.upper || o.userData.tall ? 0.2 : 0);
+    o.visible = !behind && !(top && o.userData.upper);
+  }
 }
 
 /** מרחק מצלמה סטנדרטי לפי גודל המטבח ויחס התמונה. */

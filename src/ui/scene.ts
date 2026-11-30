@@ -89,6 +89,8 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   };
 
   // מפל / רגל: תמיד גרונג 45° — המשטח נחתך באלכסון בצד המפל, והמפל עולה עד גובה המשטח, כך שלא רואים עובי בפינה
+  // חיפוי גבוה (מעל תחתית הארונות העליונים, למשל עד התקרה): בקיר הזה אין ארונות עליונים — אחרת הם מכסים את האבן ואת החלון
+  const tallSplash = (p: Piece) => project.pieces.some((q) => q.kind === 'splash' && q.host === p.id && q.side === p.wall && H + q.h > upperBottom(project) + 60);
   const fallsOf = (p: Piece) => project.pieces.filter((w) => w.kind === 'waterfall' && w.host === p.id && w.side).map((w) => w.side!) as Side[];
   /** חיתוך 45° בתחתית המשטח בצד המפל (קואורדינטות מקומיות: X לאורך, Y מ-0 למטה עד −T, Z לעומק). */
   const miterTop = (g: THREE.BufferGeometry, p: Piece, sides: Side[]) => {
@@ -221,9 +223,10 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     if (p.wall) {
       const e = hostEdge(p, p.wall), wh = 2500, wt = 100, cx = e.x + (e.dx * e.len) / 2 + (e.nx * wt) / 2, cz = e.y + (e.dy * e.len) / 2 + (e.ny * wt) / 2;
       const w = box(e.dx ? e.len + 900 : wt, wh, e.dx ? wt : e.len + 900, wallMat, cx, wh / 2, cz); w.traverse((o) => (o.castShadow = false)); w.userData.wallN = [e.nx, e.ny];
+      const mark = group.children.length; // כל מה שנוסף מכאן (ארונות עליונים, תאורה) שייך לקיר הזה ומוסתר יחד איתו
       // בפינה הארונות העליונים ממשיכים עד הארון של הקיר הניצב (שעומקו 35 ס"מ)
       const ce = cornerExt(project, p), l0 = Math.max(0, ce.lead - 350), t0 = Math.max(0, ce.tail - 350), eu = { ...e, x: e.x - e.dx * l0, y: e.y - e.dy * l0, len: e.len + l0 + t0 };
-      if (project.uppers && p.kind === 'counter' && e.len > 900) {
+      if (project.uppers && p.kind === 'counter' && e.len > 900 && !tallSplash(p)) {
         const d = 350, ub = upperBottom(project), uh = UPPER_TOP - ub, ux = eu.x + (eu.dx * eu.len) / 2 - (eu.nx * d) / 2, uz = eu.y + (eu.dy * eu.len) / 2 - (eu.ny * d) / 2;
         const along = (a: number, off: number, y: number, w: number, h: number, t: number, mat: THREE.Material) => box(eu.dx ? w : t, h, eu.dx ? t : w, mat, eu.x + eu.dx * a - eu.nx * off, y, eu.y + eu.dy * a - eu.ny * off);
         if (upStyle === 'shelves') {
@@ -253,6 +256,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
           for (const f of eu.len > 2200 ? [0.2, 0.5, 0.8] : [0.3, 0.7]) lamps.push(new THREE.Vector3((eu.x + eu.dx * eu.len * f - eu.nx * 200) * S, (ub - 60) * S, (eu.y + eu.dy * eu.len * f - eu.ny * 200) * S));
         }
       }
+      for (const o of group.children.slice(mark)) { o.userData.wallN = [e.nx, e.ny]; o.userData.upper = true; }
     }
     // --- כיור, ברז, כיריים ---
     for (const c of cuts) {
@@ -431,11 +435,12 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   if (project.appliances !== false) {
     const hoodMat = new THREE.MeshStandardMaterial({ color: 0xb9bdc2, roughness: 0.3, metalness: 0.9 }), glassBlk = new THREE.MeshPhysicalMaterial({ color: 0x111214, roughness: 0.05, clearcoat: 1 });
     for (const c of project.cutouts.filter((q) => q.kind === 'cooktop')) {
-      const p = byId.get(c.pieceId); if (!p?.wall) continue;
+      const p = byId.get(c.pieceId); if (!p?.wall) continue; const mark = group.children.length;
       const e = hostEdge(p, p.wall), cx = p.x + c.x + c.w / 2, cz = p.y + c.y + c.h / 2, hw = Math.max(600, c.w + 120), lx = !!e.dx;
       const wx = lx ? cx : e.x - e.nx * 250, wz = lx ? e.y - e.ny * 250 : cz;
-      if (project.uppers) box(lx ? hw : 500, 50, lx ? 500 : hw, hoodMat, wx, upperBottom(project) - 25, wz);
+      if (project.uppers && !tallSplash(p)) box(lx ? hw : 500, 50, lx ? 500 : hw, hoodMat, wx, upperBottom(project) - 25, wz);
       else { box(lx ? hw : 500, 70, lx ? 500 : hw, hoodMat, wx, H + 680, wz); const ch = 2500 - (H + 715); box(lx ? 300 : 260, ch, lx ? 260 : 300, hoodMat, lx ? cx : e.x - e.nx * 130, H + 715 + ch / 2, lx ? e.y - e.ny * 130 : cz); }
+      for (const o of group.children.slice(mark)) { o.userData.wallN = [e.nx, e.ny]; o.userData.upper = true; }
     }
     const main = flat.filter((q) => q.wall && q.kind === 'counter').sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h))[0];
     if (main?.wall) {
@@ -447,6 +452,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
       if (end) {
         const a0 = end > 0 ? e.len : -1200, rect = { x: Math.min(e.x + e.dx * a0, e.x + e.dx * (a0 + 1200)) - (e.nx > 0 ? d : 0), y: Math.min(e.y + e.dy * a0, e.y + e.dy * (a0 + 1200)) - (e.ny > 0 ? d : 0), w: e.dx ? 1200 : d, h: e.dx ? d : 1200 };
         const hit = flat.some((q) => q.x < rect.x + rect.w - 5 && q.x + q.w > rect.x + 5 && q.y < rect.y + rect.h - 5 && q.y + q.h > rect.y + 5);
+        const mark = group.children.length;
         if (!hit) for (const [k, kind] of [[0, 'oven'], [1, 'fridge']] as const) {
           const a = a0 + 300 + 600 * (end > 0 ? k : 1 - k), px = e.x + e.dx * a - e.nx * (d / 2), pz = e.y + e.dy * a - e.ny * (d / 2);
           box(e.dx ? 596 : d, th, e.dx ? d : 596, cab, px, th / 2, pz);
@@ -455,6 +461,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
           if (kind === 'oven') { face(560, 580, 1180, glassBlk); face(520, 22, 1440, steel, 18); face(560, 140, 800, glassBlk); }
           else { face(560, 2080, 1080, cab, 2); face(22, 900, 1200, steel, 22); }
         }
+        for (const o of group.children.slice(mark)) { o.userData.wallN = [e.nx, e.ny]; o.userData.tall = true; }
       }
     }
   }
