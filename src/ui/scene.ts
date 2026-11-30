@@ -106,6 +106,8 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
 
   for (const p of flat) {
     const pls = plsOf(p.id), cuts = project.cutouts.filter((c) => c.pieceId === p.id), falls = fallsOf(p);
+    // קנט (עיבוי) מתחבר למשטח בגרונג 45°, בדיוק כמו מפל: המשטח נחתך באלכסון גם בצלעות הקנט
+    const mit = [...falls, ...(project.apronH > T && !p.outline ? p.aprons.filter((sd) => !falls.includes(sd)) : [])];
     const segs = p.outline || pls.length < 2 ? [{ x: 0, y: 0, w: p.w, h: p.h }] : pls.map((pl) => segLocal(p, pl));
     // --- המשטח עצמו, עם פתחים אמיתיים ---
     const inside = (c: Cutout, s: Rect) => c.x > s.x + 1 && c.y > s.y + 1 && c.x + c.w < s.x + s.w - 1 && c.y + c.h < s.y + s.h - 1;
@@ -123,7 +125,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
         const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
         for (let i = 0; i < pos.count; i++) { const [u, v] = uvAt(p, pls, pos.getX(i), pos.getY(i)); uv[i * 2] = u; uv[i * 2 + 1] = v; }
         g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.rotateX(Math.PI / 2);
-        if (falls.length) miterTop(g, p, falls);
+        if (mit.length) miterTop(g, p, mit);
         g.scale(S, S, S);
         const m = new THREE.Mesh(g, stone); m.position.set(p.x * S, H * S, p.y * S); add(m);
       }
@@ -148,13 +150,32 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
         return len > 1 && sides.some((sd) => free.includes(sd)) ? [{ ...hostEdge(p, sides[0]), x: p.x + a.x, y: p.y + a.y, dx, dy, nx, ny, len }] : [];
       });
     };
-    if (project.apronH > T) for (const e of edgesOf()) {
-      const ah = project.apronH - T, n = Math.max(1, Math.ceil(e.len / 120));
-      const g = new THREE.BoxGeometry(e.len, ah, T, n, 1, 1), pos = g.attributes.position, uv = g.attributes.uv as THREE.BufferAttribute;
-      for (let i = 0; i < pos.count; i++) { const a = pos.getX(i) + e.len / 2, lx = e.x - p.x + e.dx * a, ly = e.y - p.y + e.dy * a, [u, v] = uvAt(p, pls, lx, ly); uv.setXY(i, u, v - ((ah / 2 - pos.getY(i)) / project.slabH) * 0.6); }
+    if (project.apronH > T) { const es = edgesOf(); for (const e of es) {
+      // הקנט בגובה מלא (עד פני המשטח): גרונג 45° למשטח למעלה, וגרונג 45° בפינה שבה נפגשים שני קנטים
+      const A = project.apronH, n = Math.max(1, Math.ceil(e.len / 120)), mtr = !p.outline;
+      const meets = (x: number, y: number) => es.some((o) => o !== e && [[o.x, o.y], [o.x + o.dx * o.len, o.y + o.dy * o.len]].some(([qx, qy]) => Math.abs(qx - x) < 1.5 && Math.abs(qy - y) < 1.5));
+      const m0 = mtr && meets(e.x, e.y), m1 = mtr && meets(e.x + e.dx * e.len, e.y + e.dy * e.len);
+      const g = new THREE.BoxGeometry(e.len, mtr ? A : A - T, T, n, 1, 1), pos = g.attributes.position, uv = g.attributes.uv as THREE.BufferAttribute, hh = mtr ? A : A - T;
+      // הגיד "מתקפל" מהמשטח אל הקנט: נקודה בעומק k מתחת לפני המשטח לוקחת את הגיד שנמצא k פנימה מהצלע — כמו גרונג אמיתי
+      for (let i = 0; i < pos.count; i++) { const a = pos.getX(i) + e.len / 2, k = hh / 2 - pos.getY(i) + (mtr ? 0 : T), lx = e.x - p.x + e.dx * a - e.nx * k, ly = e.y - p.y + e.dy * a - e.ny * k, [u, v] = uvAt(p, pls, lx, ly); uv.setXY(i, u, v); }
       g.scale(S, S, S);
-      const m = new THREE.Mesh(g, stone); m.position.set((e.x + (e.dx * e.len) / 2 - (e.nx * T) / 2) * S, (H - T - ah / 2) * S, (e.y + (e.dy * e.len) / 2 - (e.ny * T) / 2) * S); m.rotation.y = -Math.atan2(e.dy, e.dx); add(m);
-    }
+      const m = new THREE.Mesh(g, stone); m.position.set((e.x + (e.dx * e.len) / 2 - (e.nx * T) / 2) * S, ((mtr ? H : H - T) - hh / 2) * S, (e.y + (e.dy * e.len) / 2 - (e.ny * T) / 2) * S); m.rotation.y = -Math.atan2(e.dy, e.dx);
+      if (mtr) {
+        m.updateMatrix(); g.applyMatrix4(m.matrix); m.position.set(0, 0, 0); m.rotation.set(0, 0, 0);
+        const P = g.attributes.position, top = H * S, Ls = e.len * S;
+        for (let i = 0; i < P.count; i++) {
+          const rx = P.getX(i) - e.x * S, rz = P.getZ(i) - e.y * S, d = -(rx * e.nx + rz * e.ny); let a = rx * e.dx + rz * e.dy;
+          if (P.getY(i) > top - d - 1e-6) P.setY(i, top - d);
+          if (m0 && a < d) a = d; if (m1 && a > Ls - d) a = Ls - d;
+          P.setX(i, e.x * S + e.dx * a - e.nx * d); P.setZ(i, e.y * S + e.dy * a - e.ny * d);
+        }
+        g.computeVertexNormals();
+        // קווי הגרונג: לאורך הפינה העליונה, ובפינה האנכית בין שני קנטים
+        const ln = new THREE.Mesh(new THREE.BoxGeometry(e.len * S, 1 * S, 1 * S), seam); ln.position.set((e.x + (e.dx * e.len) / 2) * S, (H - 0.4) * S, (e.y + (e.dy * e.len) / 2) * S); ln.rotation.y = -Math.atan2(e.dy, e.dx); group.add(ln);
+        if (m1) { const v = new THREE.Mesh(new THREE.BoxGeometry(1 * S, A * S, 1 * S), seam); v.position.set((e.x + e.dx * e.len) * S, (H - A / 2) * S, (e.y + e.dy * e.len) * S); group.add(v); }
+      }
+      add(m);
+    } }
     // --- ארונות תחתונים ---
     if (project.cabinets && p.kind !== 'panel') {
       const front: Side = p.wall === 'back' ? 'front' : p.wall === 'front' ? 'back' : p.wall === 'left' ? 'right' : p.wall === 'right' ? 'left' : p.w >= p.h ? 'front' : 'right';
