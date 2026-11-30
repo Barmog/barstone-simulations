@@ -58,6 +58,11 @@ export function check(p: Project, nest: NestResult): Issue[] {
         if (v < RIM) out.push({ id: `win-${where}-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: `פס אבן של ${Math.round(v)} מ"מ ${where} לחלון`, detail: 'פס צר מ-5 ס"מ נשבר בחיתוך ובהובלה. מזיזים את החלון, מגדילים אותו עד הקצה, או מקטינים.' });
         else if (v < 100) out.push({ id: `win-${where}-${c.id}`, level: 'warn', cutoutId: c.id, pieceId: q.id, title: `פס אבן צר ${where} לחלון`, detail: `נשארים ${Math.round(v)} מ"מ. אפשר, אבל עדיף לפחות 10 ס"מ.` });
       }
+      // חלון מעל הכיריים: אין מקום לקולט אדים על הקיר (החיפוי צמוד למשטח, ולכן X של החלון ושל הכיריים על אותו ציר)
+      const host = q.host ? byId[q.host] : undefined, off = q.off || 0;
+      if (host && longIsX(host)) for (const k of p.cutouts.filter((x) => x.pieceId === host.id && x.kind === 'cooktop')) {
+        if (off + c.x < k.x + k.w - 50 && off + c.x + c.w > k.x + 50) out.push({ id: `win-hood-${c.id}`, level: 'warn', cutoutId: c.id, pieceId: q.id, title: 'חלון מעל הכיריים', detail: 'הקולט יושב מול החלון. מוודאים עם הלקוח: קולט תקרה / קולט נשלף מהמשטח, או מזיזים את הכיריים.' });
+      }
       continue;
     }
     if (c.kind === 'faucet' || c.kind === 'hole') {

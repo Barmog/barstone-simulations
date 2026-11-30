@@ -9,6 +9,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { useStore } from '../store';
 import { Built, buildKitchen, disposeGroup } from './scene';
+import { hideWalls } from './render';
 import { Icon } from './icons';
 import { useMobile, useStone } from './util';
 import { stoneFinish } from '../data/lucente';
@@ -52,7 +53,7 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
     const ao = !still && !matchMedia('(max-width: 820px)').matches, composer = ao ? new EffectComposer(renderer) : null;
     let gtao: GTAOPass | null = null;
     if (composer) { composer.addPass(new RenderPass(scene, camera)); gtao = new GTAOPass(scene, camera, 600, 400); gtao.blendIntensity = 0.85; gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.4, thickness: 1, scale: 1 }); composer.addPass(gtao); composer.addPass(new OutputPass()); }
-    const draw = () => (composer ? composer.render() : renderer.render(scene, camera));
+    const draw = () => { const bl = api.current?.built; if (bl) hideWalls(bl, camera); return composer ? composer.render() : renderer.render(scene, camera); }; // קיר (והארונות שעליו) שבין המצלמה למטבח מוסתר
     const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = 0.09; controls.maxPolarAngle = Math.PI / 2 - 0.03; controls.minDistance = 0.8; controls.maxDistance = 18;
     let dirty = true, raf = 0, group: THREE.Group | null = null, first = true;
     const size = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; renderer.setSize(w, h, false); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; camera.aspect = w / h; camera.updateProjectionMatrix(); composer?.setPixelRatio(renderer.getPixelRatio()); composer?.setSize(w, h); dirty = true; };
