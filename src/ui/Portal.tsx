@@ -8,6 +8,7 @@ import { useStore } from '../store';
 import { View3D } from './View3D';
 import { Slabs } from './Slabs';
 import { asset, cm, useStone } from './util';
+import { JointShots, jointRows, useJointShots } from './Production';
 
 const TERMS = [
   'ההדמיה להמחשה בלבד. מיקום, כיוון וגוון הגידים משתנים מלוח ללוח, ואין התחייבות לגידים.',
@@ -38,12 +39,13 @@ export function Portal({ token }: { token: string }) {
   const project = useStore((s) => s.project), nest = useStore((s) => s.nest), stone = useStone();
   const [name, setName] = useState(''), [sig, setSig] = useState<string | null>(null), [agree, setAgree] = useState(false), [note, setNote] = useState('');
   const [busy, setBusy] = useState(false), [signed, setSigned] = useState<{ at: string; name: string; sig: string } | null>(null);
-  const original = useRef<string>('');
+  const original = useRef<string>(''), origStone = useRef<unknown>(null), stones = useStore((s) => s.stones);
+  const { shots: jshots } = useJointShots(project, nest, stone.url, project ? stoneFinish(project, stone.en) : 'polished', 1000, 660);
 
   useEffect(() => {
     useStore.getState().loadStones();
     repo.portal<PortalData>({ mode: 'get', token }).then((d) => {
-      setData(d); original.current = JSON.stringify(d.order.project.manual || {});
+      setData(d); original.current = JSON.stringify(d.order.project.manual || {}); origStone.current = d.order.project.stoneId ?? null;
       useStore.getState().openPortal({ ...d.order, customer_id: '', stone_id: null, metrics: {}, created_at: d.order.updated_at } as never);
       if (d.share.signed_at) setSigned({ at: d.share.signed_at, name: d.share.signer_name || '', sig: d.share.signature || '' });
       setName(d.customer.name);
@@ -55,9 +57,13 @@ export function Portal({ token }: { token: string }) {
 
   const changed = JSON.stringify(project.manual || {}) !== original.current, overlap = !!nest?.overlaps?.length;
   const flat = project.pieces.filter((p) => !isVertical(p)), sinks = project.cutouts.filter((c) => c.kind === 'sink');
+  // "נסו דגם אחר": תצוגה בלבד אצל הלקוח — ההזמנה לא משתנה, וחותמים רק על הדגם שבהזמנה
+  const trying = String(project.stoneId ?? '') !== String(origStone.current ?? ''), others = stones.filter((x) => x.hasImage !== false && x.url).slice(0, 60);
+  const tryStone = (id: unknown) => useStore.getState().apply((p) => ({ ...p, stoneId: id as never }));
+  const askFor = () => { const t = `מעוניין/ת לקבל הצעה גם לדגם ${stoneLabel(stone)}.`; setNote((n) => (n.includes(t) ? n : (n ? n + ' ' : '') + t)); useStore.getState().setToast('הבקשה נוספה להערה לנציג, ותישלח עם האישור'); };
   const reset = () => useStore.getState().apply((p) => ({ ...p, manual: JSON.parse(original.current) }));
   async function sign() {
-    if (!sig || !agree || name.trim().length < 2 || overlap) return; setBusy(true);
+    if (!sig || !agree || name.trim().length < 2 || overlap || trying) return; setBusy(true);
     try {
       const r = await repo.portal<{ signed_at: string }>({ mode: 'sign', token, name: name.trim(), signature: sig, note, manual: project!.manual || {} });
       setSigned({ at: r.signed_at, name: name.trim(), sig }); scrollTo({ top: 0, behavior: 'smooth' });
@@ -79,13 +85,29 @@ export function Portal({ token }: { token: string }) {
       <p className="p-tip">אפשר לסובב את המטבח באצבע, להתקרב ולבחור זווית. כפתור "כיור" מתקרב לאזור הכיור.</p>
 
       <section className="p-card">
-        <div className="p-stone"><i style={{ backgroundImage: `url("${stone.thumb || stone.url}")` }} /><div><span className="eyebrow">האבן שנבחרה</span><b>{stoneLabel(stone)}</b><small>{FINISH_HE[stoneFinish(project, stone.en)]} · {project.thickness} מ"מ · {project.apronH ? `קנט ${cm(project.apronH)} ס"מ` : 'קנט ישר'}</small></div></div>
+        <div className="p-stone"><i style={{ backgroundImage: `url("${stone.thumb || stone.url}")` }} /><div><span className="eyebrow">{trying ? 'דגם לניסיון (לא בהזמנה)' : 'האבן שנבחרה'}</span><b>{stoneLabel(stone)}</b><small>{FINISH_HE[stoneFinish(project, stone.en)]} · {project.thickness} מ"מ · {project.apronH ? `קנט ${cm(project.apronH)} ס"מ` : 'קנט ישר'}</small></div></div>
         <div className="p-facts">
           {flat.map((p) => <div key={p.id}><b>{letter(project.pieces.indexOf(p))}</b><span>{p.name}</span><small className="mono">{cm(Math.max(p.w, p.h))}×{cm(Math.min(p.w, p.h))} ס"מ</small></div>)}
           {sinks.map((c) => <div key={c.id}><b>⌂</b><span>{c.built ? 'כיור בנוי מאבן' : 'כיור'}{c.drainCover ? ' עם ונטיל' : ''}</span><small className="mono">{cm(c.w)}×{cm(c.h)}</small></div>)}
           {project.cutouts.filter((c) => c.kind === 'cooktop').map((c) => <div key={c.id}><b>◎</b><span>{CUT_HE[c.kind]}</span><small className="mono">{cm(c.w)}×{cm(c.h)}</small></div>)}
         </div>
       </section>
+
+      {!signed && others.length > 1 && <section className="p-card">
+        <span className="eyebrow">רוצים להשוות?</span>
+        <h2>נסו דגם אחר במטבח שלכם</h2>
+        <p className="mute">בוחרים דגם, וההדמיה למעלה מתחלפת מיד. זו תצוגה בלבד: ההזמנה לא משתנה.</p>
+        <div className="p-try">{others.map((x) => <button key={String(x.id)} className={String(x.id) === String(project.stoneId ?? '') ? 'on' : ''} onClick={() => { tryStone(x.id); scrollTo({ top: 0, behavior: 'smooth' }); }}><i style={{ backgroundImage: `url("${x.thumb || x.url}")` }} /><span>{x.name}</span>{String(x.id) === String(origStone.current ?? '') && <em>הדגם שלי</em>}</button>)}</div>
+        {trying && <div className="note"><b>מוצג עכשיו: {stoneLabel(stone)}</b> (לא הדגם שבהזמנה).
+          <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => tryStone(origStone.current)}>חזרה לדגם שלי</button><button className="btn sm" onClick={askFor}>אהבתי, לבקש הצעה לדגם הזה</button></div></div>}
+      </section>}
+
+      {jointRows(project, nest).some((r) => r.focus) && <section className="p-card">
+        <span className="eyebrow">החיבורים מקרוב</span>
+        <h2>כך ייראו החיבורים</h2>
+        <p className="mute">בכל מקום ששני חלקים נפגשים יש קו הדבקה דק בגוון האבן. הנה כל חיבור מקרוב.</p>
+        <JointShots project={project} nest={nest} shots={jshots} max={9} />
+      </section>}
 
       {nest && nest.slabs.length > 0 && <section className="p-card">
         <span className="eyebrow">איפה יעבור הגיד</span>
@@ -107,9 +129,10 @@ export function Portal({ token }: { token: string }) {
           <ul className="terms">{TERMS.map((t) => <li key={t}>{t}</li>)}</ul>
           <label className="field"><span>שם מלא</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></label>
           <label className="field"><span>הערה לנציג (לא חובה)</span><textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+          {trying && <div className="note">מוצג עכשיו דגם אחר. החתימה היא על הדגם שבהזמנה, ולכן קודם <button className="link" onClick={() => tryStone(origStone.current)}>חוזרים לדגם שלי</button>.</div>}
           <SignaturePad onChange={setSig} />
           <label className="row chk"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />קראתי ואני מאשר/ת את ההדמיה{changed ? ' ואת מיקום החלקים שבחרתי' : ''}</label>
-          <button className="btn primary big" disabled={!sig || !agree || name.trim().length < 2 || busy || overlap} onClick={sign}>{busy ? <span className="spin" /> : 'אישור וחתימה'}</button>
+          <button className="btn primary big" disabled={!sig || !agree || name.trim().length < 2 || busy || overlap || trying} onClick={sign}>{busy ? <span className="spin" /> : 'אישור וחתימה'}</button>
         </>}
       </section>
       <footer className="p-foot">Barstone · משטחי אבן ופורצלן</footer>
