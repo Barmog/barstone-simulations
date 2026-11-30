@@ -88,8 +88,24 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     return h;
   };
 
+  // מפל / רגל: תמיד גרונג 45° — המשטח נחתך באלכסון בצד המפל, והמפל עולה עד גובה המשטח, כך שלא רואים עובי בפינה
+  const fallsOf = (p: Piece) => project.pieces.filter((w) => w.kind === 'waterfall' && w.host === p.id && w.side).map((w) => w.side!) as Side[];
+  /** חיתוך 45° בתחתית המשטח בצד המפל (קואורדינטות מקומיות: X לאורך, Y מ-0 למטה עד −T, Z לעומק). */
+  const miterTop = (g: THREE.BufferGeometry, p: Piece, sides: Side[]) => {
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i), z = pos.getZ(i); const t = Math.min(T, Math.max(0, -pos.getY(i)));
+      for (const sd of sides) {
+        if (sd === 'right' && p.w - x < t) x = p.w - t; if (sd === 'left' && x < t) x = t;
+        if (sd === 'front' && p.h - z < t) z = p.h - t; if (sd === 'back' && z < t) z = t;
+      }
+      pos.setX(i, x); pos.setZ(i, z);
+    }
+    g.computeVertexNormals();
+  };
+
   for (const p of flat) {
-    const pls = plsOf(p.id), cuts = project.cutouts.filter((c) => c.pieceId === p.id);
+    const pls = plsOf(p.id), cuts = project.cutouts.filter((c) => c.pieceId === p.id), falls = fallsOf(p);
     const segs = p.outline || pls.length < 2 ? [{ x: 0, y: 0, w: p.w, h: p.h }] : pls.map((pl) => segLocal(p, pl));
     // --- המשטח עצמו, עם פתחים אמיתיים ---
     const inside = (c: Cutout, s: Rect) => c.x > s.x + 1 && c.y > s.y + 1 && c.x + c.w < s.x + s.w - 1 && c.y + c.h < s.y + s.h - 1;
@@ -106,7 +122,9 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
         const bv = Math.min(1.5, T / 6), g = new THREE.ExtrudeGeometry(shape, { depth: T - 2 * bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv * 0.8, bevelOffset: -bv * 0.8, bevelSegments: 3, curveSegments: 10 }); g.translate(0, 0, bv);
         const pos = g.attributes.position, uv = new Float32Array(pos.count * 2);
         for (let i = 0; i < pos.count; i++) { const [u, v] = uvAt(p, pls, pos.getX(i), pos.getY(i)); uv[i * 2] = u; uv[i * 2 + 1] = v; }
-        g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.rotateX(Math.PI / 2); g.scale(S, S, S);
+        g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.rotateX(Math.PI / 2);
+        if (falls.length) miterTop(g, p, falls);
+        g.scale(S, S, S);
         const m = new THREE.Mesh(g, stone); m.position.set(p.x * S, H * S, p.y * S); add(m);
       }
     }
@@ -119,7 +137,11 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     // חלק בצורה קטומה: הקנט הולך לאורך צלעות המתאר, כולל האלכסון
     const edgesOf = (): ReturnType<typeof hostEdge>[] => {
       const free = p.aprons.filter((sd) => !project.pieces.some((w) => w.kind === 'waterfall' && w.host === p.id && w.side === sd));
-      if (!p.chamfers?.length || !p.outline) return free.map((sd) => hostEdge(p, sd));
+      if (!p.chamfers?.length || !p.outline) return free.map((sd) => {
+        // הקנט נעצר בעובי האבן לפני המפל (שם הוא פוגש את המפל בגרונג)
+        const e = hostEdge(p, sd), lead = falls.includes(e.dx ? 'left' : 'back') ? T : 0, tail = falls.includes(e.dx ? 'right' : 'front') ? T : 0;
+        return { ...e, x: e.x + e.dx * lead, y: e.y + e.dy * lead, len: e.len - lead - tail };
+      });
       const o = p.outline; return o.flatMap((a, i) => {
         const b = o[(i + 1) % o.length], len = Math.hypot(b.x - a.x, b.y - a.y), dx = (b.x - a.x) / len, dy = (b.y - a.y) / len, nx = dy, ny = -dx;
         const sides: Side[] = [...(ny < -0.3 ? ['back' as Side] : ny > 0.3 ? ['front' as Side] : []), ...(nx < -0.3 ? ['left' as Side] : nx > 0.3 ? ['right' as Side] : [])];
@@ -338,8 +360,19 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     for (let i = 0; i < pos.count; i++) { const [u, v] = uvAt(q, pls, pos.getX(i) + len / 2, q.h / 2 - pos.getY(i)); uv[i * 2] = u; uv[i * 2 + 1] = v; }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.scale(S, S, S);
-    const m = new THREE.Mesh(g, stone), y0 = splash ? H : 0, hh = splash ? q.h : Math.min(q.h, H - T);
-    m.position.set((e.x + e.dx * (o0 + len / 2) - (e.nx * T) / 2) * S, (y0 + hh / 2) * S, (e.y + e.dy * (o0 + len / 2) - (e.ny * T) / 2) * S); if (!splash) m.scale.y = hh / q.h; if (e.dy) m.rotation.y = -Math.PI / 2; add(m);
+    const m = new THREE.Mesh(g, stone), y0 = splash ? H : 0, hh = splash ? q.h : H; // מפל תמיד עד גובה המשטח (הגרונג סוגר את הפינה)
+    m.position.set((e.x + e.dx * (o0 + len / 2) - (e.nx * T) / 2) * S, (y0 + hh / 2) * S, (e.y + e.dy * (o0 + len / 2) - (e.ny * T) / 2) * S); if (!splash) m.scale.y = hh / q.h; if (e.dy) m.rotation.y = -Math.PI / 2;
+    if (!splash) {
+      // גרונג 45°: הפנים הפנימיות של המפל נמוכות בעובי האבן, כך שהחיבור עם המשטח הוא בדיוק על הפינה
+      m.updateMatrix(); g.applyMatrix4(m.matrix); m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); m.scale.set(1, 1, 1);
+      const P = g.attributes.position, top = hh * S;
+      for (let i = 0; i < P.count; i++) { const d = -((P.getX(i) - e.x * S) * e.nx + (P.getZ(i) - e.y * S) * e.ny); if (P.getY(i) > top - d - 1e-6) P.setY(i, Math.max(0, top - d)); }
+      g.computeVertexNormals();
+      // קו הגרונג: דק, על הפינה העליונה
+      const ln = new THREE.Mesh(new THREE.BoxGeometry((e.dx ? len : 1.4) * S, 1.4 * S, (e.dx ? 1.4 : len) * S), seam);
+      ln.position.set((e.x + e.dx * (o0 + len / 2)) * S, (hh - 0.5) * S, (e.y + e.dy * (o0 + len / 2)) * S); group.add(ln);
+    }
+    add(m);
     for (const c of wins) {
       // זכוכית בגוון שמיים ומסגרת אלומיניום דקה, כדי שייראה כמו חלון אמיתי
       const glassMat = new THREE.MeshStandardMaterial({ color: 0x9fc4dd, roughness: 0.08, metalness: 0.25, emissive: 0x6f9fc2, emissiveIntensity: 0.45 });
