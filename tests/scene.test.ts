@@ -7,7 +7,8 @@ import { check } from '../src/core/checks';
 import { runningMeters } from '../src/core/pricing';
 import { buildKitchen } from '../src/ui/scene';
 import { jointRows } from '../src/ui/Production';
-import { exportNestDxf } from '../src/core/dxf';
+import { exportNestDxf, parseDxf } from '../src/core/dxf';
+const parseDxfLoops = (d: string) => parseDxf(d).info.loops;
 
 // בלי דפדפן: קנבס דמה לטקסטורות (רצפה, ארונות) — הגיאומטריה היא מה שנבדק כאן
 const noop: any = new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : noop), apply: () => noop, set: () => true });
@@ -31,5 +32,12 @@ describe.each(Object.keys(SCENARIOS))('תרחיש %s', (name) => {
     const xs = p.pieces.filter((q) => q.kind !== 'splash' && q.kind !== 'waterfall').flatMap((q) => [q.x, q.x + q.w]), ys = p.pieces.filter((q) => q.kind !== 'splash' && q.kind !== 'waterfall').flatMap((q) => [q.y, q.y + q.h]);
     for (const r of jointRows(p, n)) if (r.focus) { expect(r.focus.x).toBeGreaterThanOrEqual(Math.min(...xs) - 1); expect(r.focus.x).toBeLessThanOrEqual(Math.max(...xs) + 1); expect(r.focus.y).toBeGreaterThanOrEqual(Math.min(...ys) - 1); expect(r.focus.y).toBeLessThanOrEqual(Math.max(...ys) + 1); }
   });
-  it('קובץ החיתוך נוצר', () => { expect(exportNestDxf(n.slabs).length).toBeGreaterThan(200); });
+  it('קובץ החיתוך: כל גוף חלק מסומן באות שלו, פתחים וגרונג בשכבות, ואין NaN', () => {
+    const d = exportNestDxf(n.slabs, p); expect(d).not.toMatch(/NaN|undefined|Infinity/);
+    const bodies = n.slabs.flatMap((s) => s.placements).filter((q) => !q.stripOf && !q.extra).length;
+    expect((d.match(/\n(?:[A-Z]\d*) \d+x\d+/g) || []).length).toBe(bodies);
+    if (p.cutouts.some((c) => c.kind !== 'faucet')) expect(d).toContain('CUTOUTS');
+    if (p.apronH > p.thickness && p.pieces.some((q) => q.aprons.length)) expect(d).toContain('MITER45');
+    expect(parseDxfLoops(d)).toBeGreaterThan(bodies); // נקרא חזרה כ-DXF תקין
+  });
 });
