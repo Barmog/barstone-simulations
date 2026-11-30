@@ -41,3 +41,16 @@ describe.each(Object.keys(SCENARIOS))('תרחיש %s', (name) => {
     expect(parseDxfLoops(d)).toBeGreaterThan(bodies); // נקרא חזרה כ-DXF תקין
   });
 });
+
+describe('הצעות חיסכון בלוחות', () => {
+  it('כל הצעה באמת מורידה לוח כשמיישמים אותה, והחישוב מהיר', async () => {
+    const { slabSavings } = await import('../src/core/savings');
+    let found = 0; const t0 = Date.now();
+    for (const name of Object.keys(SCENARIOS)) {
+      const p = SCENARIOS[name](), n = nest(p);
+      for (const s of slabSavings(p, n, 10)) { found++; const q = s.apply(p), r = nest(q); expect(r.metrics.slabs, `${name} · ${s.title}`).toBe(s.slabs); expect(r.metrics.slabs).toBeLessThan(n.metrics.slabs); expect(r.unplaced).toEqual([]); }
+    }
+    expect(found).toBeGreaterThan(0);
+    expect(Date.now() - t0).toBeLessThan(4000);
+  });
+});

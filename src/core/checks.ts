@@ -1,4 +1,5 @@
 // הבודק החכם: כללי מקצוע דטרמיניסטיים. כל ממצא מסביר מה הבעיה, ואם אפשר — מציע תיקון בלחיצה.
+import { slabSavings } from './savings';
 import { CUT_HE, Cutout, Piece, Project, cornerExt, corners as cornersOf, isVertical, longIsX, pieceLen, pieceWid, piece as mkPiece, SIDE_HE, Side } from './model';
 import { NestResult } from './nesting';
 
@@ -130,7 +131,10 @@ export function check(p: Project, nest: NestResult): Issue[] {
 
   // --- ניצולת ---
   const last = nest.slabs[nest.slabs.length - 1];
-  if (nest.slabs.length > 1 && last && last.used < 18) out.push({ id: 'waste', level: 'tip', title: `הלוח האחרון מנוצל רק ב-${last.used}%`, detail: 'קיצור קטן של אחד החלקים, ויתור על קנט בצד נסתר, או שחרור כיוון גיד בחלק קטן — עשויים לחסוך לוח שלם.' });
+  // הצעות קונקרטיות שנבדקו בנסטינג אמיתי; אם אין — טיפ כללי כשהלוח האחרון כמעט ריק
+  const saves = last && last.used < 60 ? slabSavings(p, nest) : [];
+  for (const s of saves) out.push({ id: s.id, level: 'tip', pieceId: s.pieceId, title: s.title, detail: s.detail, fix: { label: s.label, apply: s.apply } });
+  if (!saves.length && nest.slabs.length > 1 && last && last.used < 18) out.push({ id: 'waste', level: 'tip', title: `הלוח האחרון מנוצל רק ב-${last.used}%`, detail: 'קיצור קטן של אחד החלקים, ויתור על קנט בצד נסתר, או שחרור כיוון גיד בחלק קטן — עשויים לחסוך לוח שלם.' });
 
   // --- חיפוי שלא מגיע לפינה ---
   for (const q of p.pieces.filter((x) => x.kind === 'splash' && x.host)) {
