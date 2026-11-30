@@ -412,3 +412,12 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border-radius: 5px; backgrou
 .oqt th { text-align: start; font-weight: 500; font-size: 12px; color: var(--mute, #6d665c); padding: 4px 6px; }
 .oqt td { padding: 7px 6px; }
 .oq-pre { white-space: pre-wrap; font-family: inherit; font-size: 12.5px; background: rgba(27,26,24,.05); border-radius: 10px; padding: 10px 12px; margin: 6px 0 0; direction: rtl; }
+
+/* קישור הלקוח: ניסוי דגמים */
+.p-try { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 10px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.p-try button { flex: none; width: 104px; display: flex; flex-direction: column; gap: 5px; align-items: stretch; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: inherit; scroll-snap-align: start; position: relative; text-align: center; }
+.p-try i { display: block; height: 74px; border-radius: 12px; background-size: cover; background-position: center; box-shadow: var(--sh1); outline: 2px solid transparent; outline-offset: 2px; }
+.p-try button.on i { outline-color: #B49B74; }
+.p-try span { font-size: 12.5px; line-height: 1.25; }
+.p-try em { position: absolute; top: 6px; inset-inline-start: 6px; font-style: normal; font-size: 10.5px; background: #1b1a18; color: #fff; border-radius: 8px; padding: 2px 6px; }
+.portal .jshots { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }

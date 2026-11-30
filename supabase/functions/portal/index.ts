@@ -9,7 +9,7 @@ const cors = {
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Manual = Record<string, { slab: number; x: number; y: number; rot?: boolean }>;
+type Manual = Record<string, { slab: number; x: number; y: number; rot?: boolean; turn?: number; cx?: number; cy?: number }>;
 
 /** רק סידור על הלוחות — שום שדה אחר מהלקוח לא נכנס להזמנה. */
 function cleanManual(x: unknown): Manual | null {
@@ -19,7 +19,9 @@ function cleanManual(x: unknown): Manual | null {
     if (++n > 300 || k.length > 120 || !v || typeof v !== "object") return null;
     const { slab, x: px, y: py, rot } = v as Record<string, unknown>;
     if (!Number.isInteger(slab) || (slab as number) < 0 || (slab as number) > 60 || typeof px !== "number" || typeof py !== "number" || !isFinite(px) || !isFinite(py) || Math.abs(px) > 20000 || Math.abs(py) > 20000) return null;
-    out[k] = { slab: slab as number, x: Math.round(px), y: Math.round(py), ...(rot === true ? { rot: true } : {}) };
+    // סיבוב על הלוח: רבעי סיבוב (0..3) ומרכז העוגן שלו; rot נשמר לתאימות עם סידורים ישנים
+    const { turn, cx, cy } = v as Record<string, unknown>, num = (n: unknown) => typeof n === "number" && isFinite(n) && Math.abs(n) < 20000;
+    out[k] = { slab: slab as number, x: Math.round(px), y: Math.round(py), ...(rot === true ? { rot: true } : {}), ...(Number.isInteger(turn) && (turn as number) >= 0 && (turn as number) <= 3 ? { turn: turn as number } : {}), ...(num(cx) && num(cy) ? { cx: Math.round(cx as number), cy: Math.round(cy as number) } : {}) };
   }
   return out;
 }
