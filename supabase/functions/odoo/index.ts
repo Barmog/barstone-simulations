@@ -1,5 +1,6 @@
 // פונקציית קצה: חיבור ל-Odoo (JSON-2 ב-Odoo 19 ומעלה, JSON-RPC בגרסאות ישנות; מפתח API של משתמש שירות אחד לכל החברה).
-// פעולות: status · order (הזמנת מכירה לפי מזהה או מספר) · find (חיפוש לפי מספר הזמנה או שם לקוח) · attach (צירוף PDF להזמנה, עם הודעה בצ'אטר).
+// פעולות: status · order (הזמנת מכירה לפי מזהה או מספר) · find (חיפוש לפי מספר הזמנה או שם לקוח) · attach (צירוף PDF להזמנה, עם הודעה בצ'אטר)
+// · lines (שורות ההזמנה, להשוואה מול ההדמיה) · setMeters (עדכון כמות המטרים בשורת האבן — רק בהצעת מחיר) · note (פירוט כמויות בצ'אטר).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const cors = {
@@ -114,6 +115,38 @@ Deno.serve(async (req) => {
       let plan = false;
       if (body.plan === true) { try { await kw("sale.order", "write", [id], { vals: { barstone_plan_joints: data, barstone_plan_joints_name: filename } }); plan = true; } catch { /* אין שדה כזה או אין הרשאה */ } }
       return json({ ok: true, attachment: att, posted, plan });
+    }
+    if (mode === "lines" || mode === "setMeters" || mode === "note") {
+      const id = Number(body.id); if (!id) return json({ error: "חסרה הזמנה." }, 400);
+      const [so] = await searchRead("sale.order", [["id", "=", id]], { fields: ["name", "state", "amount_total", "amount_untaxed"], limit: 1 });
+      if (!so) return json({ error: "ההזמנה לא נמצאה ב-Odoo." }, 404);
+      const readLines = async () => {
+        const rows = await searchRead("sale.order.line", [["order_id", "=", id], ["display_type", "=", false]], { fields: ["product_id", "name", "product_uom_qty", "price_unit", "discount", "price_subtotal"], order: "sequence,id" });
+        const pids = [...new Set(rows.map((l) => m2o(l.product_id)?.[0]).filter((x): x is number => !!x))];
+        const prods = pids.length ? await kw("product.product", "read", pids, { fields: ["categ_id", "uom_id"] }) as Rec[] : [];
+        const pm = new Map(prods.map((p) => [p.id as number, p]));
+        return rows.map((l) => { const pid = m2o(l.product_id)?.[0] ?? 0, pr = pm.get(pid), cat = m2o(pr?.categ_id)?.[1] || "", uom = m2o(pr?.uom_id)?.[1] || "";
+          // שורת האבן: מוצר מקטגוריית "דגמי שיש" (נמכר במטר)
+          return { id: l.id as number, product: m2o(l.product_id)?.[1] || "", name: str(l.name).split("\n")[0].slice(0, 120), qty: Number(l.product_uom_qty) || 0, uom, price: Number(l.price_unit) || 0, discount: Number(l.discount) || 0, subtotal: Number(l.price_subtotal) || 0, stone: /שיש/.test(cat) }; });
+      };
+      const quote = so.state === "draft" || so.state === "sent";
+      if (mode === "lines") return json({ order: { id, name: str(so.name), state: str(so.state), total: Number(so.amount_total) || 0, untaxed: Number(so.amount_untaxed) || 0, editable: quote }, lines: await readLines() });
+      if (mode === "note") {
+        const text = str(body.text).slice(0, 4000); if (!text) return json({ error: "אין מה לשלוח." }, 400);
+        await kw("sale.order", "message_post", [id], { body: text, message_type: "comment", subtype_xmlid: "mail.mt_note" });
+        return json({ ok: true });
+      }
+      // setMeters: רק בהצעת מחיר (לא בהזמנה מאושרת), רק שורת אבן של ההזמנה הזו, ורק כמות סבירה
+      const lineId = Number(body.lineId), qty = Math.round(Number(body.qty) * 100) / 100;
+      if (!quote) return json({ error: "ההזמנה כבר מאושרת ב-Odoo. את הכמות משנים שם; אפשר לשלוח את הפירוט כהערה." }, 409);
+      if (!(qty > 0.1 && qty < 300)) return json({ error: "כמות המטרים לא סבירה." }, 400);
+      const line = (await readLines()).find((l) => l.id === lineId);
+      if (!line || !line.stone) return json({ error: "שורת האבן לא נמצאה בהזמנה." }, 404);
+      await kw("sale.order.line", "write", [lineId], { vals: { product_uom_qty: qty } });
+      const [after] = await searchRead("sale.order", [["id", "=", id]], { fields: ["amount_total"], limit: 1 });
+      let posted = true;
+      try { await kw("sale.order", "message_post", [id], { body: `מטר רץ עודכן מההדמיה: ${line.qty} ← ${qty} מ' (${line.product}). עודכן על ידי ${who.user.email?.split("@")[0] || "צוות"}.`, message_type: "comment", subtype_xmlid: "mail.mt_note" }); } catch { posted = false; }
+      return json({ ok: true, before: line.qty, qty, total: Number(after?.amount_total) || 0, posted });
     }
     return json({ error: "mode לא מוכר." }, 400);
   } catch (e) {

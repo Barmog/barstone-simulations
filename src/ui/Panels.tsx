@@ -11,6 +11,7 @@ import { OrderStatus, STATUS_HE, isLocal, repo, stoneLabel } from '../data/repo'
 import { Compare } from './Compare';
 import { Modal } from './Home';
 import { SlabCropper } from './SlabCropper';
+import { OdooQty } from './OdooQty';
 import { JointShots, jointRows, useJointShots } from './Production';
 import { Quad, detectQuad, landscape, warp } from './slabWarp';
 import { ai, applyDraft, localAssist } from '../ai';
@@ -297,6 +298,7 @@ export function LeftPanel() {
     <SummaryJoints project={project} />
     <button className="btn primary" onClick={() => { flush(); go(`/o/${order.id}/doc`); }}><Icon.doc />מסמך ללקוח</button>
     <button className="btn" onClick={() => { flush(); go(`/o/${order.id}/doc?prod`); }}>{order.approval && order.approval.hash === approvalHash(project) ? '✓ טופס ייצור מאושר' : order.approval ? 'שונה אחרי האישור · אישור מחדש' : 'אישור אחרי מדידה · טופס ייצור'}</button>
+    {order.odoo_id && nest && <OdooQty orderId={order.id} odooId={order.odoo_id} odooName={order.odoo_name} project={project} nest={nest} stoneName={stoneLabel(stone)} onToast={useStore.getState().setToast} />}
     {order.odoo_name && <div className="mute" style={{ fontSize: 12.5 }}>מקושר להזמנה {order.odoo_name} ב-Odoo</div>}
   </>;
 

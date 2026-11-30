@@ -3,6 +3,8 @@ import { sb } from './repo';
 
 export interface OdooCustomer { id: number; name: string; phone: string; email: string; address: string }
 export interface OdooOrder { id: number; name: string; date: string; state: string; ref: string; customer: OdooCustomer | null }
+export interface OdooLine { id: number; product: string; name: string; qty: number; uom: string; price: number; discount: number; subtotal: number; stone: boolean }
+export interface OdooLines { order: { id: number; name: string; state: string; total: number; untaxed: number; editable: boolean }; lines: OdooLine[] }
 export interface OdooInfo { url: string; db: string; login: string }
 
 async function call<T>(body: Record<string, unknown>): Promise<T> {
@@ -36,5 +38,8 @@ export const odoo = {
   status: () => call<{ connected: boolean; version?: string; error?: string; base?: string }>({ mode: 'status' }),
   order: (key: string) => call<{ order: OdooOrder; base: string }>({ mode: 'order', key }),
   find: (q: string) => call<{ orders: OdooOrder[] }>({ mode: 'find', q }).then((r) => r.orders),
+  lines: (id: number) => call<OdooLines>({ mode: 'lines', id }),
+  setMeters: (id: number, lineId: number, qty: number) => call<{ ok: boolean; before: number; qty: number; total: number }>({ mode: 'setMeters', id, lineId, qty }),
+  note: (id: number, text: string) => call<{ ok: boolean }>({ mode: 'note', id, text }),
   attach: (id: number, filename: string, data: string, note: string, plan = false) => call<{ ok: boolean; posted: boolean; plan: boolean }>({ mode: 'attach', id, filename, data, note, plan }),
 };

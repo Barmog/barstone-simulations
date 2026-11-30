@@ -406,3 +406,9 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border-radius: 5px; backgrou
 .jbig { display: flex; flex-direction: column; gap: 10px; }
 .jbig img { width: 100%; border-radius: 12px; display: block; }
 .jbig .row { display: flex; align-items: center; gap: 8px; }
+
+/* כמויות מול Odoo */
+.oq { display: flex; flex-direction: column; gap: 12px; }
+.oqt th { text-align: start; font-weight: 500; font-size: 12px; color: var(--mute, #6d665c); padding: 4px 6px; }
+.oqt td { padding: 7px 6px; }
+.oq-pre { white-space: pre-wrap; font-family: inherit; font-size: 12.5px; background: rgba(27,26,24,.05); border-radius: 10px; padding: 10px 12px; margin: 6px 0 0; direction: rtl; }
