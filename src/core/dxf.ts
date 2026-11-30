@@ -1,6 +1,7 @@
 // קורא DXF (ASCII): מחלץ מתארים סגורים → חלקים, ומתארים פנימיים → פתחים (כיור / כיריים / ברז).
 // נתמך: LWPOLYLINE, POLYLINE, LINE, ARC, CIRCLE, וגם INSERT של בלוקים (הזזה/קנה מידה/סיבוב).
-import { Cutout, CutoutKind, Piece, Project, Pt, emptyProject, uid } from './model';
+import { Cutout, CutoutKind, Piece, Project, Pt, Side, emptyProject, isVertical, letter, uid } from './model';
+import { NestResult, Placement, Rect, isBody, localToSlab, plTurn, segLocal } from './nesting';
 
 interface Ent { type: string; layer: string; pts: Pt[]; closed: boolean; circle?: { cx: number; cy: number; r: number } }
 type Pair = [number, string];
@@ -190,14 +191,47 @@ export function parseDxf(text: string, name = 'מדידה מ-DXF', scaleOverride
   return { project, info: { units, scale, loops: uniq.length, pieces: project.pieces.length, cutouts: project.cutouts.length, warnings } };
 }
 
-/** ייצוא תוכנית החיתוך ל-DXF (מ"מ) — לוח אחרי לוח, לשליחה למכונה / ללייזר. */
-export function exportNestDxf(slabs: { w: number; h: number; placements: { body: { x: number; y: number; w: number; h: number }; strips: { rect: { x: number; y: number; w: number; h: number } }[] }[] }[]): string {
+/** ייצוא תוכנית החיתוך ל-DXF (מ"מ) — לוח אחרי לוח, לשליחה למכונה / ללייזר.
+ *  שכבות: SLAB (הלוח) · PARTS (קו החיתוך של כל חלק, כולל צורה קטומה) · EDGE (פסי קנט) · CUTOUTS (כיור, כיריים, ברז, חלון)
+ *  · MITER45 (צלע שנחתכת בגרונג 45°) · LABELS (אות החלק כמו בטופס הייצור, מידה וסיבוב). הטקסט באנגלית כדי שייפתח בכל תוכנה. */
+export function exportNestDxf(slabs: NestResult['slabs'] | { w: number; h: number; placements: { body: Rect; strips: { rect: Rect }[] }[] }[], project?: Project): string {
   const out: string[] = ['0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '4', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES'];
-  const rect = (layer: string, x: number, y: number, w: number, h: number) => out.push('0', 'LWPOLYLINE', '8', layer, '90', '4', '70', '1', ...[[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap(([a, b]) => ['10', String(a), '20', String(b)]));
+  const n = (v: number) => String(Math.round(v * 100) / 100);
+  const poly = (layer: string, pts: number[][]) => out.push('0', 'LWPOLYLINE', '8', layer, '90', String(pts.length), '70', '1', ...pts.flatMap(([a, b]) => ['10', n(a), '20', n(b)]));
+  const rect = (layer: string, x: number, y: number, w: number, h: number) => poly(layer, [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+  const line = (layer: string, a: number[], b: number[]) => out.push('0', 'LINE', '8', layer, '10', n(a[0]), '20', n(a[1]), '11', n(b[0]), '21', n(b[1]));
+  const text = (layer: string, x: number, y: number, h: number, t: string) => out.push('0', 'TEXT', '8', layer, '10', n(x), '20', n(y), '40', n(h), '1', t);
+  const byId = new Map((project?.pieces || []).map((p, i) => [p.id, { p, tag: letter(i) }]));
   slabs.forEach((s, i) => {
-    const ox = i * (s.w + 300);
+    const ox = i * (s.w + 300), X = (x: number) => ox + x, Y = (y: number) => s.h - y; // DXF: Y למעלה
     rect('SLAB', ox, 0, s.w, s.h);
-    for (const p of s.placements) { rect('PARTS', ox + p.body.x, s.h - p.body.y - p.body.h, p.body.w, p.body.h); for (const st of p.strips) rect('EDGE', ox + st.rect.x, s.h - st.rect.y - st.rect.h, st.rect.w, st.rect.h); }
+    if (project) text('LABELS', ox, s.h + 40, 60, `SLAB ${i + 1}  ${s.w}x${s.h}`);
+    for (const raw of s.placements) {
+      const pl = raw as Placement, b = pl.body, info = byId.get(pl.pieceId), p = info?.p;
+      for (const st of pl.strips) rect('EDGE', X(st.rect.x), Y(st.rect.y + st.rect.h), st.rect.w, st.rect.h);
+      if (!p || !isBody(pl)) { rect(p && pl.stripOf ? 'EDGE' : 'PARTS', X(b.x), Y(b.y + b.h), b.w, b.h); if (p) text('LABELS', X(b.x) + 8, Y(b.y + b.h) + 8, Math.max(12, Math.min(30, Math.min(b.w, b.h) * 0.5)), `${info!.tag}-${pl.stripOf ? 'EDGE' : 'PART'}`); continue; }
+      const at = (lx: number, ly: number) => { const q = localToSlab(p, pl, lx, ly); return [X(q.x), Y(q.y)]; }, sg = segLocal(p, pl);
+      // קו החיתוך: צורה קטומה / לא מלבנית לפי המתאר, אחרת המלבן
+      if (p.outline && pl.segs === 1 && !pl.map) poly('PARTS', p.outline.map((q) => at(q.x, q.y))); else rect('PARTS', X(b.x), Y(b.y + b.h), b.w, b.h);
+      // פתחים (החלק שבתוך המקטע)
+      for (const c of project!.cutouts.filter((c) => c.pieceId === p.id)) {
+        const x0 = Math.max(sg.x, c.x), x1 = Math.min(sg.x + sg.w, c.x + c.w), y0 = Math.max(sg.y, c.y), y1 = Math.min(sg.y + sg.h, c.y + c.h); if (x1 - x0 < 1 || y1 - y0 < 1) continue;
+        if (c.round) { const m = at(c.x + c.w / 2, c.y + c.h / 2); out.push('0', 'CIRCLE', '8', 'CUTOUTS', '10', n(m[0]), '20', n(m[1]), '40', n(c.w / 2)); }
+        else poly('CUTOUTS', [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)]);
+      }
+      // צלעות בגרונג 45°: קנט, מפל, פינת גרונג; במפל — הצלע העליונה שפוגשת את המשטח
+      const miter: Side[] = isVertical(p) ? [] : [...(project!.apronH > project!.thickness ? p.aprons : []), ...project!.pieces.filter((w) => w.kind === 'waterfall' && w.host === p.id && w.side).map((w) => w.side!)];
+      const edges: number[][][] = [...new Set(miter)].map((sd) => (sd === 'back' ? [[0, 0], [p.w, 0]] : sd === 'front' ? [[0, p.h], [p.w, p.h]] : sd === 'left' ? [[0, 0], [0, p.h]] : [[p.w, 0], [p.w, p.h]]));
+      if (p.kind === 'waterfall') edges.push([[0, 0], [p.w, 0]]);
+      for (const [a, c] of edges) {
+        const cl = (v: number[]) => [Math.max(sg.x, Math.min(sg.x + sg.w, v[0])), Math.max(sg.y, Math.min(sg.y + sg.h, v[1]))], A = cl(a), C = cl(c); if (Math.hypot(C[0] - A[0], C[1] - A[1]) < 1) continue;
+        // 6 מ"מ פנימה מהצלע, כדי שהקו לא יתלכד עם קו החיתוך
+        const mx = sg.x + sg.w / 2, my = sg.y + sg.h / 2, inx = A[0] === C[0] ? Math.sign(mx - A[0]) * 6 : 0, iny = A[1] === C[1] ? Math.sign(my - A[1]) * 6 : 0, P = at(A[0] + inx, A[1] + iny), Q = at(C[0] + inx, C[1] + iny);
+        line('MITER45', P, Q); text('MITER45', (P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2 + 6, 18, '45');
+      }
+      const turn = plTurn(pl), th = Math.max(20, Math.min(70, Math.min(b.w, b.h) * 0.16));
+      text('LABELS', X(b.x + b.w / 2) - th * 2.2, Y(b.y + b.h / 2) - th / 2, th, `${info!.tag}${pl.segs > 1 ? pl.seg + 1 : ''} ${Math.round(b.w)}x${Math.round(b.h)}${turn ? ` R${turn * 90}` : ''}${p.grainLock ? ' GRAIN-LOCK' : ''}`);
+    }
   });
   out.push('0', 'ENDSEC', '0', 'EOF');
   return out.join('\n');
