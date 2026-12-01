@@ -168,7 +168,7 @@ export function LeftPanel() {
       <span className="cap">האם הדגם בוק־מאץ׳? <b style={{ color: '#B4541F' }}>{bmAnswered(project) ? '' : '· חובה לענות כדי להמשיך'}</b></span>
       <div className="seg" style={bmAnswered(project) ? undefined : { boxShadow: '0 0 0 2px #E8761C', borderRadius: 14 }}>{([['yes', 'כן, בוק־מאץ׳'], ['no', 'לא']] as const).map(([k, v]) => <button key={k} className={project.bookmatch === k ? 'on' : ''} onClick={() => set({ bookmatch: k, manual: undefined })}>{v}</button>)}</div>
       <div className="mute" style={{ fontSize: 12.5 }}>{project.bookmatch === 'yes' ? 'הלוחות מגיעים בזוגות מראה (A / B). החלקים מסודרים כך שהגיד נפתח כמו ספר על כל חיבור — התאמה מושלמת, גם אם זה דורש לוח נוסף.' : project.bookmatch === 'no' ? 'כל לוח עומד בפני עצמו. חלקים שמתחברים נחתכים ברצף מאותו לוח, כדי שהגיד ימשיך ביניהם.' : 'התשובה קובעת איך מסדרים את החלקים על הלוחות, ולכן שואלים אותה ראשונה.'}</div>
-      {(() => { const x = bookmatchCost(project, nest); return x > 0 ? <div className="note"><b>לידיעת הקונה:</b> ההתאמה בבוק־מאץ׳ דורשת {x === 1 ? 'לוח נוסף' : `${x} לוחות נוספים`} ({nest?.metrics.slabs} במקום {(nest?.metrics.slabs || 0) - x}). מעדכנים את הלקוח לפני סגירת המחיר.</div> : null; })()}
+      {(() => { const x = bookmatchCost(project, nest); return x > 0 ? <small className="mute" style={{ fontSize: 12, color: '#B4541F' }}>⚠ ההתאמה מוסיפה {x === 1 ? 'לוח אחד' : `${x} לוחות`} ({nest?.metrics.slabs} במקום {(nest?.metrics.slabs || 0) - x}).</small> : null; })()}
       <div className="note">{NOTE_VEINS}</div>
     </section>
     <section>
