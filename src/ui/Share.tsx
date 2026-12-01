@@ -1,12 +1,30 @@
 // שליחה ללקוח לאישור: קישור אישי (בוואטסאפ או בהעתקה), ומעקב — נשלח · נצפה · אושר ונחתם.
 import { useEffect, useState } from 'react';
-import { Share, isDemoOnLive, repo } from '../data/repo';
+import { Order, Share, isDemoOnLive, repo } from '../data/repo';
+import { odoo } from '../data/odoo';
+import { Project } from '../core/model';
+import { approvalHash } from '../core/approval';
+import { runningMeters } from '../core/pricing';
 import { useStore } from '../store';
 import { Modal } from './Home';
 
 // בדמו הקישור נשאר בדמו (אחרת הוא נפתח מול המערכת האמיתית ולא נמצא)
 export const shareUrl = (token: string) => `${location.origin}${location.pathname}${isDemoOnLive ? '?demo' : ''}#/p/${token}`;
 const when = (s?: string | null) => (s ? new Date(s).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '');
+
+/** מצב ההדמיה נרשם על ההזמנה ב-Odoo (סטטוס, הקישור של הלקוח ומטר רץ) — כך איציק והצוות רואים אותו שם.
+ *  נשלח רק כשמשהו השתנה. שקט לגמרי: תקלה כאן לא מפריעה לעבודה. */
+export async function syncOdooSim(order?: Order | null, project?: Project | null) {
+  try {
+    if (!order?.odoo_id || !project || !odoo.available() || isDemoOnLive) return;
+    const list = await repo.shares(order.id), signed = list.find((x) => x.signed_at), cur = signed || list[0];
+    const status = order.approval && order.approval.hash === approvalHash(project) ? 'approved' : signed ? 'signed' : cur ? 'sent' : 'draft';
+    const link = cur ? shareUrl(cur.token) : '', meters = Math.round(runningMeters(project).total * 100) / 100;
+    const key = JSON.stringify([status, link, meters]), slot = `bs.osim.${order.id}`;
+    if (localStorage.getItem(slot) === key) return;
+    const r = await odoo.simState(order.odoo_id, status, link, meters); if (r.ok) localStorage.setItem(slot, key);
+  } catch { /* Odoo לא זמין או שהמודול עוד לא עודכן — ננסה שוב בפעם הבאה */ }
+}
 
 /** הקישור האחרון של ההזמנה (למסמך ולסטודיו). */
 export function useShares(orderId?: string) {
@@ -22,7 +40,7 @@ export function ShareModal({ orderId, title, phone, onClose }: { orderId: string
   const cur = list[0];
   async function create() {
     setBusy(true);
-    try { await flush(); await repo.createShare(orderId); reload(); } catch (e) { setToast(`לא נוצר קישור: ${(e as Error).message}`); }
+    try { await flush(); await repo.createShare(orderId); reload(); const st = useStore.getState(); void syncOdooSim(st.order, st.project); } catch (e) { setToast(`לא נוצר קישור: ${(e as Error).message}`); }
     setBusy(false);
   }
   const url = cur ? shareUrl(cur.token) : '';

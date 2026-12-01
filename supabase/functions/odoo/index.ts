@@ -1,6 +1,6 @@
 // פונקציית קצה: חיבור ל-Odoo (JSON-2 ב-Odoo 19 ומעלה, JSON-RPC בגרסאות ישנות; מפתח API של משתמש שירות אחד לכל החברה).
 // פעולות: status · order (הזמנת מכירה לפי מזהה או מספר) · find (חיפוש לפי מספר הזמנה או שם לקוח) · attach (צירוף PDF להזמנה, עם הודעה בצ'אטר)
-// · lines (שורות ההזמנה, להשוואה מול ההדמיה) · setMeters (עדכון כמות המטרים בשורת האבן — רק בהצעת מחיר) · note (פירוט כמויות בצ'אטר).
+// · lines (שורות ההזמנה, להשוואה מול ההדמיה) · setMeters (עדכון כמות המטרים בשורת האבן — רק בהצעת מחיר) · note (פירוט כמויות בצ'אטר) · simState (מצב ההדמיה על ההזמנה).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const cors = {
@@ -147,6 +147,16 @@ Deno.serve(async (req) => {
       let posted = true;
       try { await kw("sale.order", "message_post", [id], { body: `מטר רץ עודכן מההדמיה: ${line.qty} ← ${qty} מ' (${line.product}). עודכן על ידי ${who.user.email?.split("@")[0] || "צוות"}.`, message_type: "comment", subtype_xmlid: "mail.mt_note" }); } catch { posted = false; }
       return json({ ok: true, before: line.qty, qty, total: Number(after?.amount_total) || 0, posted });
+    }
+    if (mode === "simState") {
+      // מצב ההדמיה על ההזמנה (מודול barstone_simulation): סטטוס, הקישור של הלקוח ומטר רץ. איציק קורא אותם משם.
+      const id = Number(body.id), status = str(body.status), link = str(body.link).slice(0, 300), meters = Math.round(Number(body.meters) * 100) / 100;
+      if (!id || !["draft", "sent", "signed", "approved"].includes(status)) return json({ error: "מצב הדמיה לא תקין." }, 400);
+      if (link && !/^https:\/\/[a-z0-9.-]+\//i.test(link)) return json({ error: "קישור לא תקין." }, 400);
+      const vals: Rec = { barstone_sim_status: status, barstone_sim_link: link || false, barstone_sim_updated: new Date().toISOString().slice(0, 19).replace("T", " ") };
+      if (meters > 0 && meters < 300) vals.barstone_sim_meters = meters;
+      try { await kw("sale.order", "write", [id], { vals }); } catch (e) { return json({ ok: false, reason: (e as Error).message.slice(0, 200) }); }
+      return json({ ok: true });
     }
     return json({ error: "mode לא מוכר." }, 400);
   } catch (e) {
