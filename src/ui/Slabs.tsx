@@ -2,7 +2,8 @@
 // אפשר לגרור חלק על הלוח, לסובב אותו ולהעביר אותו ללוח אחר — שאר החלקים מסתדרים סביבו.
 import { useRef, useState } from 'react';
 import { letter } from '../core/model';
-import { Placement, isBody, localToSlab, plTurn } from '../core/nesting';
+import { Placement, isBody, localToSlab, plTurn, segLocal } from '../core/nesting';
+import { splashParts } from '../core/model';
 import { useStore } from '../store';
 import { useStone } from './util';
 
@@ -66,6 +67,10 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
                       // חלון בחיפוי (ופתחים אחרים) — במקום שבו הוא נחתך מהלוח
                       return project.cutouts.filter((c) => c.pieceId === piece.id && c.kind === 'window').map((c) => { const pts = [[c.x, c.y], [c.x + c.w, c.y + c.h]].map(([lx, ly]) => localToSlab(piece, p, lx, ly)); const x0 = Math.max(p.body.x, Math.min(pts[0].x, pts[1].x)), x1 = Math.min(p.body.x + p.body.w, Math.max(pts[0].x, pts[1].x)), y0 = Math.max(p.body.y, Math.min(pts[0].y, pts[1].y)), y1 = Math.min(p.body.y + p.body.h, Math.max(pts[0].y, pts[1].y));
                         return x1 - x0 > 2 && y1 - y0 > 2 ? <rect key={c.id} x={x0} y={y0} width={x1 - x0} height={y1 - y0} fill="rgba(207,227,240,.85)" stroke="#1b1a18" strokeWidth={5} strokeDasharray="22 14" pointerEvents="none" /> : null; }); })()}
+                    {(() => { const piece = project.pieces.find((q) => q.id === p.pieceId); if (!piece || piece.kind !== 'splash' || !isBody(p)) return null;
+                      // קווי החיתוך בין חתיכות החיפוי (בצדי החלון)
+                      const sg = segLocal(piece, p), wins = project.cutouts.filter((c) => c.pieceId === piece.id && c.kind === 'window');
+                      return splashParts(piece, wins).seams.filter((m) => m.x > sg.x + 1 && m.x < sg.x + sg.w - 1).map((m, i) => { const a = localToSlab(piece, p, m.x, m.y0), b = localToSlab(piece, p, m.x, m.y1); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#E5484D" strokeWidth={7} strokeDasharray="26 14" pointerEvents="none" />; }); })()}
                     {manual[p.key] && <circle cx={p.body.x + 36} cy={p.body.y + 36} r={16} fill="#B49B74" stroke="#fff" strokeWidth={6} />}
                     {!small && <g style={{ direction: 'ltr' }} textAnchor="middle" pointerEvents="none">
                       <rect x={p.body.x + p.body.w / 2 - 85} y={p.body.y + p.body.h / 2 - 80} width={170} height={112} rx={30} fill="#1B1A18" />

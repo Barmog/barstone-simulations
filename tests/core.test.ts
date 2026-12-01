@@ -402,3 +402,26 @@ describe('חיפוי וחלונות', () => {
     expect(autoCorners(q)).toBe(q); // יציב: הפעלה חוזרת לא משנה כלום
   });
 });
+
+describe('חיפוי עם חלון = כמה חתיכות עם חיבורים', () => {
+  it('חלון באמצע חיפוי גבוה: שני צדדים בגובה מלא, פס מעל ופס מתחת, וארבעה חיבורים בצדי החלון', async () => {
+    const { splashParts } = await import('../src/core/model');
+    const q = piece({ kind: 'splash', name: 'חיפוי', x: 0, y: 0, w: 3000, h: 1600, aprons: [] });
+    const { parts, seams } = splashParts(q, [{ x: 1000, y: 450, w: 1000, h: 1000 }]);
+    expect(parts).toEqual([{ x: 0, y: 0, w: 1000, h: 1600, kind: 'full' }, { x: 1000, y: 0, w: 1000, h: 450, kind: 'above' }, { x: 1000, y: 1450, w: 1000, h: 150, kind: 'below' }, { x: 2000, y: 0, w: 1000, h: 1600, kind: 'full' }]);
+    expect(seams).toEqual([{ x: 1000, y0: 0, y1: 450 }, { x: 2000, y0: 0, y1: 450 }, { x: 1000, y0: 1450, y1: 1600 }, { x: 2000, y0: 1450, y1: 1600 }]);
+    // שטח החתיכות + החלון = שטח החיפוי
+    expect(parts.reduce((s, r) => s + r.w * r.h, 0) + 1000 * 1000).toBe(3000 * 1600);
+  });
+  it('חיפוי נמוך שהחלון מגיע עד הקצה העליון שלו: רק פס מתחת לחלון, שני חיבורים', async () => {
+    const { splashParts } = await import('../src/core/model');
+    const { parts, seams } = splashParts(piece({ kind: 'splash', name: 'x', x: 0, y: 0, w: 3000, h: 600, aprons: [] }), [{ x: 1000, y: 0, w: 1000, h: 450 }]);
+    expect(parts.map((r) => r.kind)).toEqual(['full', 'below', 'full']); expect(seams.length).toBe(2); expect(seams.every((m) => m.y0 === 450 && m.y1 === 600)).toBe(true);
+  });
+  it('בלי חלון: חתיכה אחת ובלי חיבורים; החיבורים מופיעים בטבלת החיבורים של טופס הייצור', async () => {
+    const { splashParts } = await import('../src/core/model'); const { jointRows } = await import('../src/ui/Production');
+    expect(splashParts(piece({ kind: 'splash', name: 'x', x: 0, y: 0, w: 3000, h: 600, aprons: [] }), [])).toEqual({ parts: [{ x: 0, y: 0, w: 3000, h: 600, kind: 'full' }], seams: [] });
+    let p = setSplash(fromTemplate('straight'), '60'); const sp = p.pieces.find((x) => x.kind === 'splash')!; p = { ...p, cutouts: [...p.cutouts, newWindow(p, sp)!] };
+    const rows = jointRows(p, nest(p)).filter((r) => r.type.includes('חיבור בחיפוי')); expect(rows.length).toBe(2); expect(rows[0].len).toBe(150);
+  });
+});

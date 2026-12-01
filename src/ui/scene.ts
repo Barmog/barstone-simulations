@@ -1,7 +1,7 @@
 // בניית סצנת התלת־ממד מתוך מודל המטבח. יחידות: מטר. x בתוכנית → x, y בתוכנית → z, גובה → y.
 import { Finish } from '../data/lucente';
 import * as THREE from 'three';
-import { Cutout, PLINTH_H, chamferOutline, Piece, Project, SEAT_DEPTH, Side, UPPER_TOP, chairCount, cornerExt, corners, fallReturns, hostEdge, isVertical, longIsX, upperBottom } from '../core/model';
+import { Cutout, PLINTH_H, chamferOutline, Piece, Project, SEAT_DEPTH, Side, UPPER_TOP, chairCount, cornerExt, corners, fallReturns, hostEdge, splashParts, isVertical, longIsX, upperBottom } from '../core/model';
 import { NestResult, Placement, Rect, isBody, localToSlab, segLocal } from '../core/nesting';
 import { FINISHES, faucetById, floorById } from '../core/catalog';
 
@@ -432,6 +432,11 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
       ln.position.set((e.x + e.dx * (o0 + len / 2)) * S, (hh - 0.5) * S, (e.y + e.dy * (o0 + len / 2)) * S); group.add(ln);
     }
     add(m);
+    // חיפוי עם חלון הוא כמה חתיכות: קו חיבור אנכי בכל צד של החלון (מתחתיו ומעליו)
+    if (wins.length) for (const m of splashParts(q, wins).seams) {
+      const ln = new THREE.Mesh(new THREE.BoxGeometry((e.dx ? 1.6 : 0.8) * S, (m.y1 - m.y0) * S, (e.dx ? 0.8 : 1.6) * S), seam), a = o0 + m.x;
+      ln.position.set((e.x + e.dx * a - e.nx * (T + 0.3)) * S, (y0 + q.h - (m.y0 + m.y1) / 2) * S, (e.y + e.dy * a - e.ny * (T + 0.3)) * S); group.add(ln);
+    }
     for (const c of wins) {
       // זכוכית בגוון שמיים ומסגרת אלומיניום דקה, כדי שייראה כמו חלון אמיתי
       const glassMat = new THREE.MeshStandardMaterial({ color: 0x9fc4dd, roughness: 0.08, metalness: 0.25, emissive: 0x6f9fc2, emissiveIntensity: 0.45 });

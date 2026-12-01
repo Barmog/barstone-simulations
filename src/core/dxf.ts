@@ -1,6 +1,6 @@
 // קורא DXF (ASCII): מחלץ מתארים סגורים → חלקים, ומתארים פנימיים → פתחים (כיור / כיריים / ברז).
 // נתמך: LWPOLYLINE, POLYLINE, LINE, ARC, CIRCLE, וגם INSERT של בלוקים (הזזה/קנה מידה/סיבוב).
-import { Cutout, CutoutKind, Piece, Project, Pt, Side, emptyProject, isVertical, letter, uid } from './model';
+import { Cutout, CutoutKind, Piece, Project, Pt, Side, emptyProject, isVertical, letter, splashParts, uid } from './model';
 import { NestResult, Placement, Rect, isBody, localToSlab, plTurn, segLocal } from './nesting';
 
 interface Ent { type: string; layer: string; pts: Pt[]; closed: boolean; circle?: { cx: number; cy: number; r: number } }
@@ -219,6 +219,8 @@ export function exportNestDxf(slabs: NestResult['slabs'] | { w: number; h: numbe
         if (c.round) { const m = at(c.x + c.w / 2, c.y + c.h / 2); out.push('0', 'CIRCLE', '8', 'CUTOUTS', '10', n(m[0]), '20', n(m[1]), '40', n(c.w / 2)); }
         else poly('CUTOUTS', [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)]);
       }
+      // חיפוי עם חלון: קווי החיתוך בין החתיכות (בצדי החלון)
+      if (p.kind === 'splash') for (const m of splashParts(p, project!.cutouts.filter((c) => c.pieceId === p.id && c.kind === 'window')).seams) if (m.x > sg.x + 1 && m.x < sg.x + sg.w - 1) line('PARTS', at(m.x, m.y0), at(m.x, m.y1));
       // צלעות בגרונג 45°: קנט, מפל, פינת גרונג; במפל — הצלע העליונה שפוגשת את המשטח
       const miter: Side[] = isVertical(p) ? [] : [...(project!.apronH > project!.thickness ? p.aprons : []), ...project!.pieces.filter((w) => w.kind === 'waterfall' && w.host === p.id && w.side).map((w) => w.side!)];
       const edges: number[][][] = [...new Set(miter)].map((sd) => (sd === 'back' ? [[0, 0], [p.w, 0]] : sd === 'front' ? [[0, p.h], [p.w, p.h]] : sd === 'left' ? [[0, 0], [0, p.h]] : [[p.w, 0], [p.w, p.h]]));

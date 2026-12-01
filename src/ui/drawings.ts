@@ -1,6 +1,6 @@
 // שרטוטים למסמך: לוח עם תמונת האבן האמיתית ופריסת החלקים (כתמונה, כדי שייכנס גם ל-PDF), ושרטוט פרופיל קנט.
-import { CUT_HE, Project, letter } from '../core/model';
-import { NestResult, isBody, localToSlab } from '../core/nesting';
+import { CUT_HE, Project, letter, splashParts } from '../core/model';
+import { NestResult, isBody, localToSlab, segLocal } from '../core/nesting';
 
 const imgCache = new Map<string, Promise<HTMLImageElement | null>>();
 const loadImg = (url: string) => { if (!imgCache.has(url)) imgCache.set(url, new Promise((res) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = url; })); return imgCache.get(url)!; };
@@ -32,6 +32,8 @@ export async function slabImages(project: Project, nest: NestResult, stoneUrl: s
         g.lineWidth = 2; g.strokeStyle = COLORS.cut; g.strokeRect(x0 * k, y0 * k, (x1 - x0) * k, (y1 - y0) * k);
         if ((x1 - x0) * k > 70 && (y1 - y0) * k > 30) { const fs2 = Math.max(11, Math.min(18, (y1 - y0) * k * 0.18)); g.font = `500 ${fs2}px Heebo, Arial`; g.fillStyle = '#1b1a18'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`${c.name || CUT_HE[c.kind]} \u200E${Math.round(c.w)}×${Math.round(c.h)}\u200E`, ((x0 + x1) / 2) * k, ((y0 + y1) / 2) * k); }
       }
+      if (piece && piece.kind === 'splash' && isBody(p)) { const sg = segLocal(piece, p), wins = project.cutouts.filter((c) => c.pieceId === piece.id && c.kind === 'window');
+        for (const m of splashParts(piece, wins).seams) { if (m.x <= sg.x + 1 || m.x >= sg.x + sg.w - 1) continue; const a = localToSlab(piece, p, m.x, m.y0), b = localToSlab(piece, p, m.x, m.y1); g.strokeStyle = COLORS.joint; g.lineWidth = 2.5; g.setLineDash([8, 5]); g.beginPath(); g.moveTo(a.x * k, a.y * k); g.lineTo(b.x * k, b.y * k); g.stroke(); g.setLineDash([]); } }
       if (Math.min(p.body.w, p.body.h) * k < 26) continue;
       const cx = (p.body.x + p.body.w / 2) * k, cy = (p.body.y + p.body.h / 2) * k, name = p.extra ? (p.extra === 'צוקל' ? 'צוקל' : 'כיור') : `${letter(idx.get(p.pieceId) ?? 0)}${p.segs > 1 ? p.seg + 1 : ''}`;
       const fs = Math.max(13, Math.min(30, Math.min(p.body.w, p.body.h) * k * 0.2));
