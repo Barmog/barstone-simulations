@@ -1,6 +1,6 @@
 // מבט חזית על החיפוי ("פריסת קיר"): כל קיר נפרש שטוח, עם חתיכות החיפוי כמו שייחתכו מהלוח —
 // רואים שהגיד ממשיך בין חתיכה לחתיכה ומהמשטח אל החיפוי, איפה החיבורים, ואיפה החלונות.
-import { Piece, Project, SIDE_HE, Side, letter, splashParts } from '../core/model';
+import { Piece, Project, SIDE_HE, Side, letter, splashParts, splashPieces } from '../core/model';
 import { NestResult, isBody, segLocal, slabToLocalMatrix } from '../core/nesting';
 import { cm } from './util';
 
@@ -25,7 +25,7 @@ export function WallElev({ project, nest, stoneUrl, only }: { project: Project; 
         const flip = q.side === 'left' || q.side === 'front', X = (x: number) => (flip ? q.w - x : x), o0 = q.off || 0;
         const seams = pls.slice(1).map((pl) => pl.off);
         // חלון מחלק את החיפוי לחתיכות נפרדות, עם חיבור בכל צד של החלון
-        const sp = splashParts(q, wins), parts = sp.parts.flatMap((r) => { const cuts = [r.x, ...seams.filter((at) => at > r.x + 1 && at < r.x + r.w - 1), r.x + r.w]; return cuts.slice(1).map((b, i) => ({ ...r, x: cuts[i], w: b - cuts[i] })); }), split = parts.length > 1;
+        const sp = splashParts(q, wins), parts = splashPieces(q, wins, seams), split = parts.length > 1;
         return (
           <figure key={q.id} className="welev-wall">
             <figcaption><b>{tag}</b> {q.name} · קיר {SIDE_HE[q.side!]} · {dim(q.w, q.h)} ס"מ{split ? ` · ${parts.length} חתיכות` : ' · חתיכה אחת'}{wins.length ? ` · ${wins.length} ${wins.length > 1 ? 'חלונות' : 'חלון'}` : ''}</figcaption>

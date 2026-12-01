@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { letter } from '../core/model';
 import { Placement, isBody, localToSlab, plTurn, segLocal } from '../core/nesting';
-import { splashParts } from '../core/model';
+import { splashParts, splashPieces } from '../core/model';
 import { useStore } from '../store';
 import { useStone } from './util';
 
@@ -15,6 +15,8 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
   if (!nest?.slabs.length) return <div className="view"><div className="empty" style={{ padding: 30 }}>הלוחות יופיעו כאן אחרי שיהיו חלקים</div></div>;
   const idx = new Map(project.pieces.map((p, i) => [p.id, i])), byId = new Map(project.pieces.map((p) => [p.id, p]));
   const all = nest.slabs.flatMap((s) => s.placements), cur = all.find((p) => p.key === pick), bad = new Set(nest.overlaps), manual = project.manual || {};
+  /** חיפוי שמתחלק לכמה חתיכות (חלון): התווית הכללית מוחלפת במספור לכל חתיכה. */
+  const splitSplash = (pl: Placement) => { const q = byId.get(pl.pieceId); return !!q && q.kind === 'splash' && isBody(pl) && project.cutouts.some((c) => c.pieceId === q.id && c.kind === 'window'); };
   const canRot = (pl: Placement) => !!pl.extra || !!pl.stripOf || !byId.get(pl.pieceId)?.grainLock;
   const put = (pl: Placement, patch: Partial<{ slab: number; x: number; y: number; turn: number; cx: number; cy: number }>) => apply((p) => ({ ...p, manual: { ...(p.manual || {}), [pl.key]: { slab: pl.slab, x: pl.block.x, y: pl.block.y, turn: plTurn(pl), ...patch } } }), `nest-${pl.key}`);
   // סיבוב ב-90° בכל לחיצה (גיד נעול: 180°), סביב מרכז החלק — החלק נשאר במקומו על הלוח
@@ -72,7 +74,13 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
                       const sg = segLocal(piece, p), wins = project.cutouts.filter((c) => c.pieceId === piece.id && c.kind === 'window');
                       return splashParts(piece, wins).seams.filter((m) => m.x > sg.x + 1 && m.x < sg.x + sg.w - 1).map((m, i) => { const a = localToSlab(piece, p, m.x, m.y0), b = localToSlab(piece, p, m.x, m.y1); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#E5484D" strokeWidth={7} strokeDasharray="26 14" pointerEvents="none" />; }); })()}
                     {manual[p.key] && <circle cx={p.body.x + 36} cy={p.body.y + 36} r={16} fill="#B49B74" stroke="#fff" strokeWidth={6} />}
-                    {!small && <g style={{ direction: 'ltr' }} textAnchor="middle" pointerEvents="none">
+                    {(() => { const piece = byId.get(p.pieceId); if (!piece || piece.kind !== 'splash' || !isBody(p)) return null;
+                      // מספור החתיכות של החיפוי (כמו במבט החזית): כל חתיכה במקום שממנו היא נחתכת
+                      const sg = segLocal(piece, p), cuts = all.filter((x) => x.pieceId === piece.id && isBody(x) && x.off > 0).map((x) => x.off), ps = splashPieces(piece, project.cutouts.filter((c) => c.pieceId === piece.id && c.kind === 'window'), cuts);
+                      if (ps.length < 2) return null;
+                      return ps.filter((r) => r.x + r.w / 2 > sg.x && r.x + r.w / 2 < sg.x + sg.w).map((r) => { const c = localToSlab(piece, p, r.x + r.w / 2, r.y + r.h / 2), fs = Math.max(34, Math.min(70, Math.min(r.w, r.h) * 0.42)), t = `${letter(pi)}${r.n}`;
+                        return <g key={r.n} style={{ direction: 'ltr' }} textAnchor="middle" pointerEvents="none"><rect x={c.x - fs * (t.length * 0.36 + 0.3)} y={c.y - fs * 0.72} width={fs * (t.length * 0.72 + 0.6)} height={fs * 1.3} rx={fs * 0.35} fill="#1B1A18" /><text x={c.x} y={c.y + fs * 0.3} fontSize={fs} fontWeight="600" fill="#fff" fontFamily="var(--mono)">{t}</text></g>; }); })()}
+                    {!small && !splitSplash(p) && <g style={{ direction: 'ltr' }} textAnchor="middle" pointerEvents="none">
                       <rect x={p.body.x + p.body.w / 2 - 85} y={p.body.y + p.body.h / 2 - 80} width={170} height={112} rx={30} fill="#1B1A18" />
                       <text x={p.body.x + p.body.w / 2} y={p.body.y + p.body.h / 2 + 4} fontSize={82} fontWeight="600" fill="#fff" fontFamily="var(--mono)">{p.extra ? (p.extra === 'צוקל' ? 'צ' : 'כ') : letter(pi)}{p.segs > 1 ? p.seg + 1 : ''}</text>
                       <text x={p.body.x + p.body.w / 2} y={p.body.y + p.body.h / 2 + 112} fontSize={66} fill="#1B1A18" stroke="rgba(255,255,255,.85)" strokeWidth={16} paintOrder="stroke" fontFamily="var(--mono)">{p.body.w / 10}×{p.body.h / 10}</text>

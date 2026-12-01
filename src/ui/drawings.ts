@@ -1,5 +1,5 @@
 // שרטוטים למסמך: לוח עם תמונת האבן האמיתית ופריסת החלקים (כתמונה, כדי שייכנס גם ל-PDF), ושרטוט פרופיל קנט.
-import { CUT_HE, Project, letter, splashParts } from '../core/model';
+import { CUT_HE, Project, letter, splashParts, splashPieces } from '../core/model';
 import { NestResult, isBody, localToSlab, segLocal } from '../core/nesting';
 
 const imgCache = new Map<string, Promise<HTMLImageElement | null>>();
@@ -35,6 +35,13 @@ export async function slabImages(project: Project, nest: NestResult, stoneUrl: s
       if (piece && piece.kind === 'splash' && isBody(p)) { const sg = segLocal(piece, p), wins = project.cutouts.filter((c) => c.pieceId === piece.id && c.kind === 'window');
         for (const m of splashParts(piece, wins).seams) { if (m.x <= sg.x + 1 || m.x >= sg.x + sg.w - 1) continue; const a = localToSlab(piece, p, m.x, m.y0), b = localToSlab(piece, p, m.x, m.y1); g.strokeStyle = COLORS.joint; g.lineWidth = 2.5; g.setLineDash([8, 5]); g.beginPath(); g.moveTo(a.x * k, a.y * k); g.lineTo(b.x * k, b.y * k); g.stroke(); g.setLineDash([]); } }
       if (Math.min(p.body.w, p.body.h) * k < 26) continue;
+      // חיפוי עם חלון: מספור לכל חתיכה (C1, C2…) במקום תווית אחת לכל החיפוי
+      if (piece && piece.kind === 'splash' && isBody(p)) { const wins = project.cutouts.filter((c) => c.pieceId === piece.id && c.kind === 'window');
+        if (wins.length) { const sg = segLocal(piece, p), cuts = s.placements.concat(nest.slabs.flatMap((x) => x.placements)).filter((x) => x.pieceId === piece.id && isBody(x) && x.off > 0).map((x) => x.off), tagL = letter(idx.get(p.pieceId) ?? 0);
+          for (const r of splashPieces(piece, wins, [...new Set(cuts)])) { if (r.x + r.w / 2 <= sg.x || r.x + r.w / 2 >= sg.x + sg.w) continue; const c = localToSlab(piece, p, r.x + r.w / 2, r.y + r.h / 2), fs = Math.max(11, Math.min(24, Math.min(r.w, r.h) * k * 0.4)), t = `${tagL}${r.n}`;
+            g.font = `600 ${fs}px Heebo, Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; const tw = g.measureText(t).width + fs * 0.8; g.fillStyle = 'rgba(27,26,24,.88)'; g.beginPath(); g.roundRect(c.x * k - tw / 2, c.y * k - fs * 0.75, tw, fs * 1.5, fs * 0.45); g.fill(); g.fillStyle = '#fff'; g.fillText(t, c.x * k, c.y * k + 1);
+            if (Math.min(r.w, r.h) * k > 46) { g.font = `500 ${fs * 0.6}px "JetBrains Mono", monospace`; g.fillStyle = '#1b1a18'; g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 3; const d = `${Math.round(r.w)}×${Math.round(r.h)}`; g.strokeText(d, c.x * k, c.y * k + fs * 1.3); g.fillText(d, c.x * k, c.y * k + fs * 1.3); } }
+          continue; } }
       const cx = (p.body.x + p.body.w / 2) * k, cy = (p.body.y + p.body.h / 2) * k, name = p.extra ? (p.extra === 'צוקל' ? 'צוקל' : 'כיור') : `${letter(idx.get(p.pieceId) ?? 0)}${p.segs > 1 ? p.seg + 1 : ''}`;
       const fs = Math.max(13, Math.min(30, Math.min(p.body.w, p.body.h) * k * 0.2));
       g.font = `600 ${fs}px Heebo, Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; const tw = g.measureText(name).width + fs;

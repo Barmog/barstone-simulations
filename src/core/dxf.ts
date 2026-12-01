@@ -1,6 +1,6 @@
 // קורא DXF (ASCII): מחלץ מתארים סגורים → חלקים, ומתארים פנימיים → פתחים (כיור / כיריים / ברז).
 // נתמך: LWPOLYLINE, POLYLINE, LINE, ARC, CIRCLE, וגם INSERT של בלוקים (הזזה/קנה מידה/סיבוב).
-import { Cutout, CutoutKind, Piece, Project, Pt, Side, emptyProject, isVertical, letter, splashParts, uid } from './model';
+import { Cutout, CutoutKind, Piece, Project, Pt, Side, emptyProject, isVertical, letter, splashParts, splashPieces, uid } from './model';
 import { NestResult, Placement, Rect, isBody, localToSlab, plTurn, segLocal } from './nesting';
 
 interface Ent { type: string; layer: string; pts: Pt[]; closed: boolean; circle?: { cx: number; cy: number; r: number } }
@@ -231,6 +231,11 @@ export function exportNestDxf(slabs: NestResult['slabs'] | { w: number; h: numbe
         const mx = sg.x + sg.w / 2, my = sg.y + sg.h / 2, inx = A[0] === C[0] ? Math.sign(mx - A[0]) * 6 : 0, iny = A[1] === C[1] ? Math.sign(my - A[1]) * 6 : 0, P = at(A[0] + inx, A[1] + iny), Q = at(C[0] + inx, C[1] + iny);
         line('MITER45', P, Q); text('MITER45', (P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2 + 6, 18, '45');
       }
+      // חיפוי עם חלון: תווית לכל חתיכה (C1, C2…), כמו במבט החזית
+      const wn = p.kind === 'splash' ? project!.cutouts.filter((c) => c.pieceId === p.id && c.kind === 'window') : [];
+      if (wn.length) { const cuts = [...new Set(slabs.flatMap((x) => x.placements as Placement[]).filter((x) => x.pieceId === p.id && isBody(x) && x.off > 0).map((x) => x.off))];
+        for (const r of splashPieces(p, wn, cuts)) { if (r.x + r.w / 2 <= sg.x || r.x + r.w / 2 >= sg.x + sg.w) continue; const c = at(r.x + r.w / 2, r.y + r.h / 2), h = Math.max(14, Math.min(50, Math.min(r.w, r.h) * 0.22)); text('LABELS', c[0] - h * 2.2, c[1] - h / 2, h, `${info!.tag}${r.n} ${Math.round(r.w)}x${Math.round(r.h)}`); }
+        continue; }
       const turn = plTurn(pl), th = Math.max(20, Math.min(70, Math.min(b.w, b.h) * 0.16));
       text('LABELS', X(b.x + b.w / 2) - th * 2.2, Y(b.y + b.h / 2) - th / 2, th, `${info!.tag}${pl.segs > 1 ? pl.seg + 1 : ''} ${Math.round(b.w)}x${Math.round(b.h)}${turn ? ` R${turn * 90}` : ''}${p.grainLock ? ' GRAIN-LOCK' : ''}`);
     }
