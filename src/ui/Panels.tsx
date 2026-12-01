@@ -4,7 +4,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { CABINETS, FAUCETS, FINISHES, FLOORS, GLASS, Swatch, WALLS, faucetById } from '../core/catalog';
 import { factorHe, runningMeters } from '../core/pricing';
 import { exportNestDxf } from '../core/dxf';
-import { SLAB, corners, Attach, attachPiece, rotatePiece, reshape, fitKids, CORNER_HE, Corner, CUT_HE, Cutout, CutoutKind, KIND_HE, Piece, Project, SEAT_DEPTH, SIDE_HE, Side, UPPER_HE, UpperStyle, bounds, chairCount, cornerExt, setSplash, isVertical, letter, piece as mkPiece, pieceLen, sinkNet, uid, upperBottom } from '../core/model';
+import { SLAB, corners, newWindow, Attach, attachPiece, rotatePiece, reshape, fitKids, CORNER_HE, Corner, CUT_HE, Cutout, CutoutKind, KIND_HE, Piece, Project, SEAT_DEPTH, SIDE_HE, Side, UPPER_HE, UpperStyle, bounds, chairCount, cornerExt, setSplash, isVertical, letter, piece as mkPiece, pieceLen, sinkNet, uid, upperBottom } from '../core/model';
 import { upgrades } from '../core/upgrades';
 import { approvalHash } from '../core/approval';
 import { OrderStatus, STATUS_HE, isLocal, repo, stoneLabel } from '../data/repo';
@@ -12,6 +12,7 @@ import { Compare } from './Compare';
 import { Modal } from './Home';
 import { SlabCropper } from './SlabCropper';
 import { OdooQty } from './OdooQty';
+import { WallElev } from './WallElev';
 import { JointShots, jointRows, useJointShots } from './Production';
 import { Quad, detectQuad, landscape, warp } from './slabWarp';
 import { CleanOpts, cleanSlab } from './slabClean';
@@ -298,6 +299,7 @@ export function LeftPanel() {
       <div className="mute" style={{ fontSize: 13 }}>{stoneLabel(stone)} · {project.thickness} מ"מ · {project.apronH ? `קנט ${project.apronH} מ"מ` : 'בלי קנט'}</div>
     </section>
     <SummaryJoints project={project} />
+    {project.pieces.some((q) => q.kind === 'splash') && <section><span className="cap">חיפוי קיר</span><ElevButton label="מבט חזית: חתיכות החיפוי, חיבורים וחלונות" /></section>}
     <button className="btn primary" onClick={() => { flush(); go(`/o/${order.id}/doc`); }}><Icon.doc />מסמך ללקוח</button>
     <button className="btn" onClick={() => { flush(); go(`/o/${order.id}/doc?prod`); }}>{order.approval && order.approval.hash === approvalHash(project) ? '✓ טופס ייצור מאושר' : order.approval ? 'שונה אחרי האישור · אישור מחדש' : 'אישור אחרי מדידה · טופס ייצור'}</button>
     {order.odoo_id && nest && <OdooQty orderId={order.id} odooId={order.odoo_id} odooName={order.odoo_name} project={project} nest={nest} stoneName={stoneLabel(stone)} onToast={useStore.getState().setToast} />}
@@ -387,19 +389,22 @@ function Inspector() {
           const wins = project.cutouts.filter((c) => c.pieceId === p.id && c.kind === 'window');
           const setWin = (id: string, patch: { w?: number; h?: number; x?: number; fromFloor?: number }) => apply((pr) => ({ ...pr, cutouts: pr.cutouts.map((c) => {
             if (c.id !== id) return c;
-            const w = Math.max(100, Math.min(p.w, patch.w ?? c.w)), h = Math.max(100, Math.min(p.h, patch.h ?? c.h));
-            const x = Math.max(0, Math.min(p.w - w, patch.x ?? c.x)), bottom = Math.max(0, Math.min(p.h - h, patch.fromFloor ?? p.h - c.y - c.h));
-            return { ...c, w, h, x, y: p.h - bottom - h };
+            // הגובה שמקלידים הוא הגובה האמיתי של החלון; בחיפוי נמוך האבן נחתכת רק עד קצה החיפוי
+            const real = Math.max(100, patch.h ?? c.winH ?? c.h), bottom = Math.max(0, Math.min(p.h - 100, patch.fromFloor ?? p.h - c.y - c.h));
+            const w = Math.max(100, Math.min(p.w, patch.w ?? c.w)), h = Math.max(100, Math.min(p.h - bottom, real)), x = Math.max(0, Math.min(p.w - w, patch.x ?? c.x));
+            return { ...c, w, h, x, y: p.h - bottom - h, winH: real > h ? real : undefined };
           }) }), `win-${id}`);
-          const addWin = () => { const w = Math.min(1000, p.w - 200), h = Math.min(800, p.h - 300), bottom = Math.min(200, p.h - h); const c: Cutout = { id: uid('c'), pieceId: p.id, kind: 'window', name: 'חלון', x: Math.round((p.w - w) / 2), y: Math.round(p.h - bottom - h), w, h }; apply((pr) => ({ ...pr, cutouts: [...pr.cutouts, c] })); };
+          const addWin = () => { const c = newWindow(project, p); if (!c) return useStore.getState().setToast('אין מקום לחלון נוסף בחיפוי הזה'); apply((pr) => ({ ...pr, cutouts: [...pr.cutouts, c] })); };
           return <div className="field"><span>חלון בחיפוי{wins.length ? '' : ' · נחתך מהלוח והגיד ממשיך סביבו'}</span>
             {wins.map((c, n) => <div key={c.id} className="win-box">
               <div className="row"><b style={{ fontSize: 13 }}>חלון {wins.length > 1 ? n + 1 : ''}</b><span className="sp" /><button className="link" onClick={() => apply((pr) => ({ ...pr, cutouts: pr.cutouts.filter((x) => x.id !== c.id) }))}>הסרה</button></div>
-              <div className="grid2"><Num label="רוחב החלון" value={c.w} min={100} onChange={(v) => setWin(c.id, { w: v })} /><Num label="גובה החלון" value={c.h} min={100} onChange={(v) => setWin(c.id, { h: v })} /></div>
+              <div className="grid2"><Num label="רוחב החלון" value={c.w} min={100} onChange={(v) => setWin(c.id, { w: v })} /><Num label="גובה החלון" value={c.winH ?? c.h} min={100} onChange={(v) => setWin(c.id, { h: v })} /></div>
               <div className="grid2"><Num label="מרחק מתחילת החיפוי" value={c.x} min={0} onChange={(v) => setWin(c.id, { x: v })} /><Num label="גובה מהמשטח" value={p.h - c.y - c.h} min={0} onChange={(v) => setWin(c.id, { fromFloor: v })} /></div>
-              <small className="mute">נשאר מעל החלון {cm(c.y)} ס"מ · מימין {cm(p.w - c.x - c.w)} · משמאל {cm(c.x)}</small>
+              <small className="mute">{c.winH ? `החלון גבוה מהחיפוי: האבן נחתכת ${cm(c.h)} ס"מ, עד קצה החיפוי` : `נשאר מעל החלון ${cm(c.y)} ס"מ`} · מימין {cm(p.w - c.x - c.w)} · משמאל {cm(c.x)}</small>
             </div>)}
-            <div className="chips"><button className="chip" disabled={p.w < 400 || p.h < 400} onClick={addWin}>+ חלון</button></div>
+            <div className="chips"><button className="chip" disabled={p.w < 400 || p.h < 300} onClick={addWin}>{wins.length ? '+ חלון נוסף' : '+ חלון'}</button></div>
+            <small className="mute">ברירת מחדל: 100×100 ס"מ, 15 ס"מ מעל המשטח. מעל חלון אין ארונות עליונים.</small>
+            <ElevButton only={p.id} label="הצגת חתיכות החיפוי הזה" />
           </div>;
         })()}
         <div className="chips"><button className={`chip ${p.grainLock ? 'on' : ''}`} onClick={() => up({ grainLock: !p.grainLock })}>{p.grainLock ? 'כיוון גיד נעול' : 'גיד חופשי (מותר לסובב)'}</button></div>
@@ -508,4 +513,17 @@ function SummaryJoints({ project }: { project: Project }) {
       </Modal>}
     </section>
   );
+}
+
+/** כפתור שפותח את מבט החזית על החיפוי (כל הקירות, או חיפוי אחד). */
+function ElevButton({ only, label }: { only?: string; label: string }) {
+  const project = useStore((s) => s.project), nest = useStore((s) => s.nest), stone = useStone(), [open, setOpen] = useState(false);
+  if (!project) return null;
+  return <>
+    <button className="btn sm" onClick={() => setOpen(true)}>{label}</button>
+    {open && <Modal title="חיפוי קיר · מבט חזית" onClose={() => setOpen(false)} wide>
+      <p className="mute" style={{ margin: 0, fontSize: 13 }}>כל קיר פרוש שטוח, כמו שרואים אותו מהמטבח. הגיד מוצג לפי המקום שממנו כל חתיכה נחתכת בלוח, והפס הכהה למטה הוא המשטח שמתחת, כדי לראות שהגיד ממשיך ממנו אל החיפוי. קו אדום מקווקו = חיבור בין שתי חתיכות.</p>
+      <WallElev project={project} nest={nest} stoneUrl={stone.url} only={only} />
+    </Modal>}
+  </>;
 }

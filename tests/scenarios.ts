@@ -1,5 +1,5 @@
 // תרחישי בדיקה: כל סוגי המטבחים שההדמיה צריכה לתמוך בהם. משמש את הבדיקות האוטומטיות ואת גיליונות ה-QA.
-import { fromTemplate, piece, uid, attachPiece, rotatePiece, reshape, setSplash, Project } from '../src/core/model';
+import { fromTemplate, piece, uid, attachPiece, rotatePiece, reshape, setSplash, autoCorners, newWindow, Project } from '../src/core/model';
 
 const fall = (p: Project, host: string, side: any) => { const h = p.pieces.find((q) => q.id === host)!; p.pieces.push(piece({ kind: 'waterfall', name: 'מפל', w: side === 'left' || side === 'right' ? h.h : h.w, h: p.counterH - p.thickness, host, side })); };
 export const SCENARIOS: Record<string, () => Project> = {
@@ -20,5 +20,7 @@ export const SCENARIOS: Record<string, () => Project> = {
   rotated: () => { let p = fromTemplate('island'); const i = p.pieces.find((q) => q.kind === 'island')!; fall(p, i.id, 'right'); p = rotatePiece(p, i.id); return p; },
   attach: () => { let p = fromTemplate('straight'); const r = attachPiece(p, p.pieces[0].id, 'legRight', 1500)!; return r.project; },
   ufalls: () => { const p = fromTemplate('u'); fall(p, p.pieces[1].id, 'front'); fall(p, p.pieces[2].id, 'front'); return p; },
+  // L עם חיפוי 60 בשני הקירות, שני חלונות בקיר האחורי ואחד בקיר הימני (החלון גבוה מהחיפוי)
+  windows3: () => { let p = setSplash(fromTemplate('l'), '60'); for (const k of [0, 0, 1]) { const sp = p.pieces.filter((q) => q.kind === 'splash')[k], c = newWindow(p, sp)!; p = { ...p, cutouts: [...p.cutouts, c] }; } return autoCorners(p); },
   islandfrontfall: () => { const p = fromTemplate('island'); const i = p.pieces.find((q) => q.kind === 'island')!; fall(p, i.id, 'front'); return p; },
 };
