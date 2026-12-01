@@ -1,4 +1,5 @@
 // הבודק החכם: כללי מקצוע דטרמיניסטיים. כל ממצא מסביר מה הבעיה, ואם אפשר — מציע תיקון בלחיצה.
+import { nest as nestOf } from './nesting';
 import { slabSavings } from './savings';
 import { CUT_HE, Cutout, Piece, Project, cornerExt, corners as cornersOf, isVertical, longIsX, pieceLen, pieceWid, piece as mkPiece, SIDE_HE, Side } from './model';
 import { NestResult } from './nesting';
@@ -135,6 +136,16 @@ export function check(p: Project, nest: NestResult): Issue[] {
   const saves = last && last.used < 60 ? slabSavings(p, nest) : [];
   for (const s of saves) out.push({ id: s.id, level: 'tip', pieceId: s.pieceId, title: s.title, detail: s.detail, fix: { label: s.label, apply: s.apply } });
   if (!saves.length && nest.slabs.length > 1 && last && last.used < 18) out.push({ id: 'waste', level: 'tip', title: `הלוח האחרון מנוצל רק ב-${last.used}%`, detail: 'קיצור קטן של אחד החלקים, ויתור על קנט בצד נסתר, או שחרור כיוון גיד בחלק קטן — עשויים לחסוך לוח שלם.' });
+
+  // --- המשכיות גידים (ברירת המחדל): איפה היא מושגת, איפה לא, וכמה היא עולה ---
+  const all = nest.slabs.flatMap((sl) => sl.placements);
+  if (p.veinMatch === false) out.push({ id: 'vein-off', level: 'tip', title: 'המשכיות גידים כבויה (העדפת חיסכון)', detail: 'החיפוי והמפלים נחתכים איפה שיש מקום בלוח, בלי המשך גיד מהמשטח.', fix: { label: 'החזר המשכיות גידים', apply: (pr) => ({ ...pr, veinMatch: undefined, manual: undefined }) } });
+  else {
+    const plain = nestOf({ ...p, veinMatch: false, bookmatch: p.bookmatch === 'yes' ? 'no' : p.bookmatch, manual: undefined }).metrics.slabs, extra = nest.metrics.slabs - plain;
+    if (extra > 0 && !Object.keys(p.manual || {}).length) out.push({ id: 'vein-cost', level: 'warn', title: `התאמת הגידים דורשת ${extra === 1 ? 'לוח נוסף' : `${extra} לוחות נוספים`}`, detail: `${nest.metrics.slabs} לוחות במקום ${plain}, כדי שהגיד ימשיך בין החלקים${p.bookmatch === 'yes' ? " (בוק־מאץ')" : ''}. מעדכנים את הקונה לפני סגירת המחיר.`, fix: { label: 'העדף חיסכון בלוחות', apply: (pr) => ({ ...pr, veinMatch: false, manual: undefined }) } });
+    for (const w of p.pieces.filter((q) => q.kind === 'waterfall' && q.host)) if (!all.some((pl) => pl.pieceId === w.id && pl.attached)) out.push({ id: `vein-fall-${w.id}`, level: 'tip', pieceId: w.id, title: `"${w.name}" נחתך בנפרד, בלי המשך גיד מהמשטח`, detail: 'המשטח והמפל לא נכנסים יחד ברצף בלוח אחד. אפשר לסדר ידנית על הלוח כדי לקרב את הגידים.' });
+  }
+  if (p.bookmatch !== 'yes') for (const id of new Set(nest.joints.map((j) => j.pieceId))) { const q = byId[id]; if (q && !isVertical(q)) out.push({ id: `vein-joint-${id}`, level: 'tip', pieceId: id, title: `בחיבור של "${q.name}" הגיד לא ימשיך`, detail: "החלק ארוך מהלוח, ולכן שני המקטעים נחתכים משני מקומות. המשך גיד מושלם על החיבור אפשרי רק בדגם בוק־מאץ'." }); }
 
   // --- חיפוי שלא מגיע לפינה ---
   for (const q of p.pieces.filter((x) => x.kind === 'splash' && x.host)) {

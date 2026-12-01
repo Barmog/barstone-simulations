@@ -54,3 +54,30 @@ describe('הצעות חיסכון בלוחות', () => {
     expect(Date.now() - t0).toBeLessThan(4000);
   });
 });
+
+describe('המשכיות גידים: מפל נחתך צמוד לקצה המשטח', () => {
+  const inside = (a: any, b: any) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.w <= b.x + b.w + 1 && a.y + a.h <= b.y + b.h + 1;
+  const cross = (a: any, b: any) => a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1;
+  it.each(['island1fall', 'island2falls', 'rotated', 'counterfall', 'islandfrontfall', 'ufalls'])('%s: מפל צמוד יושב בתוך הבלוק של המשטח, לא עולה על הגוף, והגיד מתקפל בדיוק על הצלע', async (name) => {
+    const { localToSlab } = await import('../src/core/nesting');
+    const p = SCENARIOS[name](), n = nest(p), all = n.slabs.flatMap((s) => s.placements);
+    const falls = all.filter((pl) => pl.attached && p.pieces.find((q) => q.id === pl.pieceId)?.kind === 'waterfall');
+    for (const f of falls) {
+      const host = all.find((x) => x.key === f.attached)!, w = p.pieces.find((q) => q.id === f.pieceId)!, h = p.pieces.find((q) => q.id === w.host)!;
+      expect(f.slab).toBe(host.slab); expect(inside(f.body, host.block)).toBe(true); expect(cross(f.body, host.body)).toBe(false);
+      for (const st of host.strips) expect(cross(f.body, st.rect)).toBe(false);
+      // נקודה על צלע המשטח מול אותה נקודה בראש המפל: מרחק = עובי המסור בלבד
+      const e = w.side === 'left' ? [0, 300] : w.side === 'right' ? [h.w, 300] : w.side === 'back' ? [300, 0] : [300, h.h];
+      const a = localToSlab(h, host, e[0], e[1]), b = localToSlab(w, f, 300, 0);
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeCloseTo(p.kerf, 3);
+    }
+    if (name === 'island1fall' || name === 'rotated') expect(falls.length).toBe(1);
+    if (name === 'counterfall') expect(falls.length).toBe(0); // משטח של 3 מטר + מפל לא נכנסים יחד בלוח: המפל נחתך בנפרד
+    if (name === 'island2falls') expect(falls.length).toBe(1); // שניים לא נכנסים בלוח יחד עם האי: אחד צמוד, השני נפרד
+    expect(n.unplaced).toEqual([]); expect(n.overlaps).toEqual([]);
+  });
+  it('"העדף חיסכון" מבטל את ההצמדה', () => {
+    const p = { ...SCENARIOS.island1fall(), veinMatch: false }, all = nest(p).slabs.flatMap((s) => s.placements);
+    expect(all.some((pl) => pl.attached)).toBe(false);
+  });
+});

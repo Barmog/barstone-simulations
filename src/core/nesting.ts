@@ -49,7 +49,9 @@ export interface NestResult {
 interface SplashSlot { piece: Piece; host: Piece; side: Side; low: boolean; start: number; end: number }
 interface Block { key: string; pieceId: string; L: number; H: number; wid: number; seg: number; segs: number; off: number; lock: boolean; stripsBefore: Side[]; stripsAfter: Side[]; stripOf?: Side; extra?: string;
   /** אורך נוסף לפני ואחרי המקטע (חיפוי שממשיך לפינה), כיוון החלק, וחיפוי מוצמד. */
-  lead?: number; tail?: number; lx?: boolean; splash?: SplashSlot }
+  lead?: number; tail?: number; lx?: boolean; splash?: SplashSlot;
+  /** מפלים שנחתכים צמוד לקצה המקטע (המשך גיד מהמשטח אל המפל). */
+  falls?: { piece: Piece; side: Side; host: Piece }[] }
 const fullL = (b: Block) => b.L + (b.lead || 0) + (b.tail || 0);
 interface Opts { W: number; H: number; kerf: number; margin: number; apronH: number }
 type Manual = NonNullable<Project['manual']>;
@@ -98,8 +100,9 @@ function toBlocks(project: Project, o: Opts): Block[] {
     return { len, pts: fits(pts) ? pts : splitPoints(len, maxL, keepZones(p, project.cutouts), prefer) };
   };
   const ext = (q: Piece, h: Piece) => { const len = pieceLen(h) + (h.corner === 'miter' ? pieceWid(h) : 0), o0 = q.off || 0; return { lead: Math.max(0, -o0), tail: Math.max(0, o0 + q.w - len) }; };
+  const match = project.veinMatch !== false; // המשכיות גידים היא ברירת המחדל
   for (const q of project.pieces) {
-    if (q.kind !== 'splash' || !q.host || !q.side) continue;
+    if (!match || q.kind !== 'splash' || !q.host || !q.side) continue;
     const h = byId.get(q.host); if (!h || isVertical(h) || h.outline) continue;
     const longSides: Side[] = longIsX(h) ? ['back', 'front'] : ['left', 'right'];
     const aprH = o.apronH > 0 ? h.aprons.filter((sd) => longSides.includes(sd)).length * (o.kerf + o.apronH) : 0;
@@ -110,6 +113,20 @@ function toBlocks(project: Project, o: Opts): Block[] {
     attached.set(h.id, q);
   }
   const glued = new Set([...attached.values()].map((q) => q.id));
+  // מפל נחתך צמוד לקצה המשטח שלו (בהמשך האורך), כדי שהגיד יתקפל מהמשטח אל המפל. אם שניים לא נכנסים בלוח — אחד צמוד והשני נפרד.
+  const fallsOf = new Map<string, { piece: Piece; side: Side; host: Piece }[]>();
+  if (match) for (const h of project.pieces) {
+    if (isVertical(h) || h.outline) continue;
+    const lx = longIsX(h), ends: Side[] = lx ? ['left', 'right'] : ['back', 'front'], wid = pieceWid(h);
+    if (pieceLen(h) + (h.corner === 'miter' ? wid : 0) > maxL) continue; // משטח שמתחלק למקטעים: בלי הצמדה
+    let extra = 0; const got: { piece: Piece; side: Side; host: Piece }[] = [];
+    for (const w of project.pieces.filter((x) => x.kind === 'waterfall' && x.host === h.id && x.side && ends.includes(x.side))) {
+      const fh = w.h; // גובה המפל על הלוח
+      if (Math.abs(w.w - wid) > 2 || (w.off || 0) > 1 || pieceLen(h) + extra + o.kerf + fh > maxL) continue;
+      extra += o.kerf + fh; got.push({ piece: w, side: w.side!, host: h });
+    }
+    if (got.length) { fallsOf.set(h.id, got); for (const g of got) glued.add(g.piece.id); }
+  }
   for (const p of project.pieces) {
     if (glued.has(p.id)) continue;
     const wid = pieceWid(p), lx = longIsX(p);
@@ -128,6 +145,8 @@ function toBlocks(project: Project, o: Opts): Block[] {
         const s0 = sq.off || 0, s1 = s0 + sq.w, start = i === 0 ? s0 : Math.max(s0, pts[i]), end = i === segs - 1 ? s1 : Math.min(s1, pts[i + 1]);
         if (end - start > 1) { b.splash = { piece: sq, host: p, side: sq.side!, low: sq.side === longSides[0], start, end }; b.H += o.kerf + sq.h; b.lead = Math.max(0, pts[i] - start); b.tail = Math.max(0, end - pts[i + 1]); }
       }
+      const fl = segs === 1 ? fallsOf.get(p.id) : undefined;
+      if (fl) { b.falls = fl; for (const g of fl) { const add = o.kerf + g.piece.h; if (g.side === 'left' || g.side === 'back') b.lead = (b.lead || 0) + add; else b.tail = (b.tail || 0) + add; } }
       blocks.push(b);
     }
     // קנט בצדדים הקצרים: פס נפרד
@@ -198,7 +217,20 @@ function place(bl: Block, r: Rect & { rot: boolean }, slab: number, o: Opts): Pl
     high.forEach((sd, i) => strips.push({ side: sd, rect: { x: body.x + bl.wid + highStart + i * step, y: body.y, w: o.apronH, h: bl.L } }));
   }
   const host: Placement = { key: bl.key, pieceId: bl.pieceId, slab, body, block: { x: r.x, y: r.y, w: r.w, h: r.h }, rot: r.rot, seg: bl.seg, segs: bl.segs, off: bl.off, len: bl.L, strips, stripOf: bl.stripOf, extra: bl.extra };
-  if (!sp) return [host];
+  const out0: Placement[] = [host];
+  for (const g of bl.falls || []) {
+    // המפל "נפתח" מהקצה של המשטח: הצלע העליונה שלו (y=0) צמודה לצלע המשטח, והוא ממשיך החוצה על הלוח
+    const h0 = g.host, q = g.piece, e0: [number, number] = g.side === 'left' ? [0, 0] : g.side === 'right' ? [h0.w, 0] : g.side === 'back' ? [0, 0] : [0, h0.h], e1: [number, number] = g.side === 'left' ? [0, 1] : g.side === 'right' ? [h0.w, 1] : g.side === 'back' ? [1, 0] : [1, h0.h];
+    const outv: [number, number] = g.side === 'left' ? [-1, 0] : g.side === 'right' ? [1, 0] : g.side === 'back' ? [0, -1] : [0, 1];
+    const A = localToSlab(h0, host, e0[0], e0[1]), B = localToSlab(h0, host, e1[0], e1[1]), N = localToSlab(h0, host, e0[0] + outv[0], e0[1] + outv[1]);
+    const u = { x: B.x - A.x, y: B.y - A.y }, n = { x: N.x - A.x, y: N.y - A.y };
+    // מקומי (lx לאורך הצלע, ly מלמעלה למטה) → לוח
+    const map: Affine = [u.x, n.x, u.y, n.y, A.x + n.x * o.kerf, A.y + n.y * o.kerf];
+    const pt = (lx: number, ly: number) => ({ x: map[0] * lx + map[1] * ly + map[4], y: map[2] * lx + map[3] * ly + map[5] });
+    const c1 = pt(0, 0), c2 = pt(q.w, q.h), rect = { x: Math.round(Math.min(c1.x, c2.x)), y: Math.round(Math.min(c1.y, c2.y)), w: Math.round(Math.abs(c2.x - c1.x)), h: Math.round(Math.abs(c2.y - c1.y)) };
+    out0.push({ key: `${q.id}|0`, pieceId: q.id, slab, body: rect, block: rect, rot: r.rot, seg: 0, segs: 1, off: 0, len: q.w, strips: [], attached: bl.key, map });
+  }
+  if (!sp) return out0;
   // החיפוי: צמוד לצלע הקיר של המקטע, כך שהשורה התחתונה שלו ממשיכה את השורה האחורית של המשטח
   const h = sp.host, q = sp.piece, edge = (t: number): [number, number] => (sp.side === 'back' ? [t, 0] : sp.side === 'front' ? [t, h.h] : sp.side === 'left' ? [0, t] : [h.w, t]);
   const out: [number, number] = sp.side === 'back' ? [0, -1] : sp.side === 'front' ? [0, 1] : sp.side === 'left' ? [-1, 0] : [1, 0];
@@ -207,7 +239,7 @@ function place(bl: Block, r: Rect & { rot: boolean }, slab: number, o: Opts): Pl
   const map: Affine = [u.x, -n.x, u.y, -n.y, E0.x + u.x * s0 + n.x * gap, E0.y + u.y * s0 + n.y * gap];
   const pt = (lx: number, ly: number) => ({ x: map[0] * lx + map[1] * ly + map[4], y: map[2] * lx + map[3] * ly + map[5] });
   const c1 = pt(sp.start - s0, 0), c2 = pt(sp.end - s0, q.h), rect = { x: Math.round(Math.min(c1.x, c2.x)), y: Math.round(Math.min(c1.y, c2.y)), w: Math.round(Math.abs(c2.x - c1.x)), h: Math.round(Math.abs(c2.y - c1.y)) };
-  return [host, { key: `${q.id}|${bl.seg}`, pieceId: q.id, slab, body: rect, block: rect, rot: r.rot, seg: bl.seg, segs: bl.segs, off: sp.start - s0, len: sp.end - sp.start, strips: [], attached: bl.key, map }];
+  return [...out0, { key: `${q.id}|${bl.seg}`, pieceId: q.id, slab, body: rect, block: rect, rot: r.rot, seg: bl.seg, segs: bl.segs, off: sp.start - s0, len: sp.end - sp.start, strips: [], attached: bl.key, map }];
 }
 
 /** רבעי סיבוב של סידור ידני (0..3); תאימות לאחור לשדה rot הישן. */

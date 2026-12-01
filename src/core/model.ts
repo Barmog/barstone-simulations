@@ -94,6 +94,8 @@ export interface Project {
   cutouts: Cutout[];
   /** האם הדגם מגיע בוק־מאץ' (לוחות במראה) — מאפשר התאמת גידים בין לוחות. */
   bookmatch?: 'yes' | 'no' | 'unknown';
+  /** המשכיות גידים: ברירת המחדל היא לחתוך חלקים שמתחברים (חיפוי, מפל) צמוד למשטח, כדי שהגיד ימשיך. false = מעדיפים חיסכון בלוחות. */
+  veinMatch?: boolean;
   light?: 'day' | 'evening';
   kelvin?: 3000 | 4000 | 6000;
   disposal?: boolean;

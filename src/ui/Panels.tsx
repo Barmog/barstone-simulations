@@ -6,6 +6,7 @@ import { factorHe, runningMeters } from '../core/pricing';
 import { exportNestDxf } from '../core/dxf';
 import { SLAB, corners, newWindow, Attach, attachPiece, rotatePiece, reshape, fitKids, CORNER_HE, Corner, CUT_HE, Cutout, CutoutKind, KIND_HE, Piece, Project, SEAT_DEPTH, SIDE_HE, Side, UPPER_HE, UpperStyle, bounds, chairCount, cornerExt, setSplash, isVertical, letter, piece as mkPiece, pieceLen, sinkNet, uid, upperBottom } from '../core/model';
 import { upgrades } from '../core/upgrades';
+import { NestResult, nest as nestOf } from '../core/nesting';
 import { approvalHash } from '../core/approval';
 import { OrderStatus, STATUS_HE, isLocal, repo, stoneLabel } from '../data/repo';
 import { Compare } from './Compare';
@@ -22,9 +23,14 @@ import { Icon } from './icons';
 import { cm, m2, parseCm, shrinkImage, useStone } from './util';
 
 const SIDES: Side[] = ['back', 'front', 'left', 'right'];
+/** שאלת הבוק־מאץ' נענתה (כן / לא). בלי תשובה לא ממשיכים מהשלב הראשון. */
+export const bmAnswered = (p: Project | null) => !!p && (p.bookmatch === 'yes' || p.bookmatch === 'no');
+/** כמה לוחות מוסיפה ההתאמה בבוק־מאץ' לעומת סידור רגיל (0 אם לא מוסיפה). */
+export function bookmatchCost(p: Project, cur: NestResult | null): number { if (p.bookmatch !== 'yes' || !cur) return 0; return Math.max(0, cur.metrics.slabs - nestOf({ ...p, bookmatch: 'no', manual: undefined }).metrics.slabs); }
+
 export const STEPS: { id: Step; name: string; hint: string }[] = [
+  { id: 'stone', name: 'אבן', hint: 'קודם בוחרים את הדגם ועונים אם הוא בוק־מאץ׳. לפי זה נבנית פריסת הלוחות.' },
   { id: 'dims', name: 'מידות', hint: 'בודקים את המשטחים והפתחים. גוררים בשרטוט או מקלידים מידה.' },
-  { id: 'stone', name: 'אבן', hint: 'בוחרים לוח, עובי וקנט.' },
   { id: 'design', name: 'עיצוב', hint: 'צבע ארונות, ריצוף וקיר — כדי שהלקוח יראה את המטבח שלו.' },
   { id: 'check', name: 'בדיקה ונסטינג', hint: 'עוברים על ההתראות ועל פריסת החלקים בלוחות.' },
   { id: 'summary', name: 'סיכום', hint: 'פרטי ההזמנה ומסמך ללקוח.' },
@@ -159,9 +165,10 @@ export function LeftPanel() {
 
     </section>
     <section>
-      <span className="cap">האם הדגם בוק־מאץ׳?</span>
-      <div className="seg">{([['yes', 'כן'], ['no', 'לא'], ['unknown', 'לא ידוע']] as const).map(([k, v]) => <button key={k} className={(project.bookmatch || 'unknown') === k ? 'on' : ''} onClick={() => set({ bookmatch: k })}>{v}</button>)}</div>
-      <div className="mute" style={{ fontSize: 12.5 }}>{project.bookmatch === 'yes' ? 'הלוחות מגיעים בזוגות מראה (A / B), ואפשר להתאים גידים בין לוח ללוח. הלוח השני מוצג במראה.' : project.bookmatch === 'no' ? 'כל לוח עומד בפני עצמו. רצף גידים אפשרי רק בתוך אותו לוח.' : 'כדאי לוודא מול המלאי לפני שמבטיחים ללקוח התאמת גידים.'}</div>
+      <span className="cap">האם הדגם בוק־מאץ׳? <b style={{ color: '#B4541F' }}>{bmAnswered(project) ? '' : '· חובה לענות כדי להמשיך'}</b></span>
+      <div className="seg" style={bmAnswered(project) ? undefined : { boxShadow: '0 0 0 2px #E8761C', borderRadius: 14 }}>{([['yes', 'כן, בוק־מאץ׳'], ['no', 'לא']] as const).map(([k, v]) => <button key={k} className={project.bookmatch === k ? 'on' : ''} onClick={() => set({ bookmatch: k, manual: undefined })}>{v}</button>)}</div>
+      <div className="mute" style={{ fontSize: 12.5 }}>{project.bookmatch === 'yes' ? 'הלוחות מגיעים בזוגות מראה (A / B). החלקים מסודרים כך שהגיד נפתח כמו ספר על כל חיבור — התאמה מושלמת, גם אם זה דורש לוח נוסף.' : project.bookmatch === 'no' ? 'כל לוח עומד בפני עצמו. חלקים שמתחברים נחתכים ברצף מאותו לוח, כדי שהגיד ימשיך ביניהם.' : 'התשובה קובעת איך מסדרים את החלקים על הלוחות, ולכן שואלים אותה ראשונה.'}</div>
+      {(() => { const x = bookmatchCost(project, nest); return x > 0 ? <div className="note"><b>לידיעת הקונה:</b> ההתאמה בבוק־מאץ׳ דורשת {x === 1 ? 'לוח נוסף' : `${x} לוחות נוספים`} ({nest?.metrics.slabs} במקום {(nest?.metrics.slabs || 0) - x}). מעדכנים את הלקוח לפני סגירת המחיר.</div> : null; })()}
       <div className="note">{NOTE_VEINS}</div>
     </section>
     <section>
@@ -325,7 +332,7 @@ export function LeftPanel() {
       <span className="sp" />
       <div className="stepnav">
         {i > 0 && <button className="btn" onClick={() => setStep(STEPS[i - 1].id)}>הקודם</button>}
-        {i < STEPS.length - 1 && <button className="btn primary" style={{ flex: 1 }} onClick={() => setStep(STEPS[i + 1].id)}>הבא · {STEPS[i + 1].name}</button>}
+        {i < STEPS.length - 1 && <button className="btn primary" style={{ flex: 1 }} onClick={() => setStep(STEPS[i + 1].id)}>{step === 'stone' && !bmAnswered(project) ? 'קודם עונים על בוק־מאץ׳' : `הבא · ${STEPS[i + 1].name}`}</button>}
       </div>
     </aside>
   );
