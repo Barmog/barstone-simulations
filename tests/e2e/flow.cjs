@@ -13,6 +13,12 @@ let pass = 0, fail = 0; const ok = (name, cond, extra = '') => { cond ? pass++ :
   ok('דף הבית נטען עם לקוחות', await p.locator('.citem').count() > 0);
   await p.locator('.citem').first().click(); await p.click('.ocard >> text=מטבח L עם אי'); await p.waitForTimeout(3500);
   ok('הסטודיו נפתח עם תלת־ממד', await p.locator('canvas').count() > 0 && await p.locator('.steps button').count() === 5);
+  // שלב האבן ראשון, ושאלת הבוק־מאץ' חובה: בלי תשובה לא ממשיכים
+  ok('הזמנה חדשה נפתחת בשלב האבן', /אבן/.test(await p.locator('.steps button.on').innerText()));
+  await p.locator('.steps button', { hasText: 'מידות' }).click(); await p.waitForTimeout(500);
+  ok('בלי תשובה על בוק־מאץ׳ לא ממשיכים למידות', /אבן/.test(await p.locator('.steps button.on').innerText()));
+  await p.locator('.seg button', { hasText: /^לא$/ }).first().click(); await p.waitForTimeout(600); await step('מידות');
+  ok('אחרי התשובה ממשיכים למידות', /מידות/.test(await p.locator('.steps button.on').innerText()));
   const o0 = await cur(), isl0 = o0.project.pieces.find((q) => q.kind === 'island');
 
   // --- סיבוב חלק בשרטוט: 4 פעמים וחוזר למקום ---
@@ -95,7 +101,7 @@ let pass = 0, fail = 0; const ok = (name, cond, extra = '') => { cond ? pass++ :
   ok('לקוח: בלי שגיאות בדפדפן', cerr.length === 0, cerr.join(' ; '));
 
   // --- טלפון: הסטודיו נפתח גם במסך קטן ---
-  const ms = await m.newPage(); await ms.goto(URL); await ms.waitForTimeout(2500); await ms.locator('.citem').first().click(); await ms.click('.ocard >> text=מטבח ישר'); await ms.waitForTimeout(3500);
+  const ms = await m.newPage(); await ms.goto(URL); await ms.waitForTimeout(2500); await ms.locator('.citem').first().click(); await ms.click('.ocard >> text=מטבח ישר'); await ms.waitForTimeout(3500); await ms.locator('.seg button', { hasText: /^לא$/ }).first().click().catch(() => {}); await ms.waitForTimeout(500);
   ok('טלפון: הסטודיו נפתח עם לשוניות הדמיה / שרטוט / לוחות', await ms.locator('.vtabs button').count() === 3);
   await ms.locator('.vtabs button', { hasText: 'לוחות' }).click(); await ms.waitForTimeout(800); ok('טלפון: תצוגת לוחות', await ms.locator('.slabs .slab').count() > 0);
 

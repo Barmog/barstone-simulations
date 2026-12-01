@@ -53,11 +53,16 @@ export const useStore = create<State>((set, get) => {
   const commit = (project: Project, extra: Partial<State> = {}) => { set({ project, ...derive(project), save: 'dirty', ...extra }); schedule(); };
   return {
     order: null, project: null, past: [], future: [], sel: null, save: 'saved', stones: [], nest: null, issues: [], toast: '', step: 'dims', chat: [], portal: false,
-    setStep(step) { set({ step, sel: null }); },
+    setStep(step) {
+      // שאלת הבוק־מאץ' היא הראשונה: בלי תשובה (כן / לא) לא ממשיכים מעבר לשלב האבן
+      const g = get(), p = g.project;
+      if (!g.portal && p && step !== 'stone' && p.bookmatch !== 'yes' && p.bookmatch !== 'no') { set({ step: 'stone', sel: null, toast: 'קודם עונים בשלב האבן: האם הדגם בוק־מאץ׳?' }); return; }
+      set({ step, sel: null });
+    },
     say(m) { set({ chat: [...get().chat, m] }); },
     openPortal(order) { const g = get(); if (g.order && !g.portal && g.save !== 'saved') void g.flush(); clearTimeout(timer); lastKey = ''; set({ portal: true, step: 'dims', chat: [], order, project: order.project, past: [], future: [], sel: null, save: 'saved', ...derive(order.project) }); },
     // לפני שמחליפים הזמנה: שומרים את השינויים האחרונים של הקודמת (לא מאבדים עריכה שעוד ממתינה לשמירה)
-    open(order) { const g = get(); if (g.order && !g.portal && g.order.id !== order.id && g.save !== 'saved') void g.flush(); clearTimeout(timer); lastKey = ''; const project = autoCorners(order.project); set({ portal: false, step: 'dims', chat: [], order, project, past: [], future: [], sel: null, save: 'saved', ...derive(project) }); },
+    open(order) { const g = get(); if (g.order && !g.portal && g.order.id !== order.id && g.save !== 'saved') void g.flush(); clearTimeout(timer); lastKey = ''; const project = autoCorners(order.project); set({ portal: false, step: project.bookmatch === 'yes' || project.bookmatch === 'no' ? 'dims' : 'stone', chat: [], order, project, past: [], future: [], sel: null, save: 'saved', ...derive(project) }); },
     close() { get().flush(); set({ order: null, project: null, past: [], future: [], sel: null, nest: null, issues: [] }); },
     apply(fn, coalesce) {
       const cur = get().project; if (!cur) return;
