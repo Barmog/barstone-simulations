@@ -315,6 +315,25 @@ export function autoCorners(pr: Project): Project {
   return changed ? { ...pr, pieces, cutouts } : pr;
 }
 
+export interface SplashPart { x: number; y: number; w: number; h: number; kind: 'full' | 'below' | 'above' | 'between' }
+/** חיפוי עם חלון לא נחתך כחתיכה אחת עם חור: הוא מתחלק לחתיכות נפרדות — קטעים בגובה מלא בצדי החלון,
+ *  פס מתחת לחלון ופס מעליו — עם חיבור אנכי בכל צד של החלון. הקואורדינטות מקומיות לחיפוי (y מלמעלה). */
+export function splashParts(q: Piece, wins: { x: number; y: number; w: number; h: number }[]): { parts: SplashPart[]; seams: { x: number; y0: number; y1: number }[] } {
+  const L = q.w, H = q.h, parts: SplashPart[] = [];
+  if (!wins.length) return { parts: [{ x: 0, y: 0, w: L, h: H, kind: 'full' }], seams: [] };
+  const xs = [...new Set([0, L, ...wins.flatMap((c) => [Math.max(0, Math.min(L, c.x)), Math.max(0, Math.min(L, c.x + c.w))])])].sort((a, b) => a - b);
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const a = xs[i], b = xs[i + 1], mid = (a + b) / 2; if (b - a < 1) continue;
+    const over = wins.filter((c) => c.x < mid && c.x + c.w > mid).map((c) => [Math.max(0, c.y), Math.min(H, c.y + c.h)]).sort((p, r) => p[0] - r[0]);
+    if (!over.length) { const last = parts[parts.length - 1]; if (last && last.kind === 'full' && Math.abs(last.x + last.w - a) < 1) last.w += b - a; else parts.push({ x: a, y: 0, w: b - a, h: H, kind: 'full' }); continue; }
+    let y = 0; over.forEach(([y0, y1], k) => { if (y0 - y >= 1) parts.push({ x: a, y, w: b - a, h: y0 - y, kind: k === 0 ? 'above' : 'between' }); y = Math.max(y, y1); });
+    if (H - y >= 1) parts.push({ x: a, y, w: b - a, h: H - y, kind: 'below' });
+  }
+  const seams: { x: number; y0: number; y1: number }[] = [];
+  for (const p of parts) if (p.kind !== 'full') for (const x of [p.x, p.x + p.w]) if (x > 0.5 && x < L - 0.5 && !seams.some((s) => Math.abs(s.x - x) < 1 && Math.abs(s.y0 - p.y) < 1)) seams.push({ x, y0: p.y, y1: p.y + p.h });
+  return { parts, seams };
+}
+
 /** ברירת המחדל לחלון בחיפוי: 100×100 ס"מ, 15 ס"מ מעל המשטח. */
 export const WINDOW_STD = { w: 1000, h: 1000, sill: 150 };
 /** חלון חדש בחיפוי: במידות הסטנדרט (או עד קצה החיפוי אם הוא נמוך), במקום הפנוי הרחב ביותר — כך אפשר להוסיף כמה חלונות. */

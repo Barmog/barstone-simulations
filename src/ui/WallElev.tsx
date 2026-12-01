@@ -1,6 +1,6 @@
 // מבט חזית על החיפוי ("פריסת קיר"): כל קיר נפרש שטוח, עם חתיכות החיפוי כמו שייחתכו מהלוח —
 // רואים שהגיד ממשיך בין חתיכה לחתיכה ומהמשטח אל החיפוי, איפה החיבורים, ואיפה החלונות.
-import { Piece, Project, SIDE_HE, Side, letter } from '../core/model';
+import { Piece, Project, SIDE_HE, Side, letter, splashParts } from '../core/model';
 import { NestResult, isBody, segLocal, slabToLocalMatrix } from '../core/nesting';
 import { cm } from './util';
 
@@ -24,9 +24,11 @@ export function WallElev({ project, nest, stoneUrl, only }: { project: Project; 
         // קיר שמאלי וקדמי נראים מהחדר במראה: הופכים את הגרפיקה, לא את הכיתוב
         const flip = q.side === 'left' || q.side === 'front', X = (x: number) => (flip ? q.w - x : x), o0 = q.off || 0;
         const seams = pls.slice(1).map((pl) => pl.off);
+        // חלון מחלק את החיפוי לחתיכות נפרדות, עם חיבור בכל צד של החלון
+        const sp = splashParts(q, wins), parts = sp.parts.flatMap((r) => { const cuts = [r.x, ...seams.filter((at) => at > r.x + 1 && at < r.x + r.w - 1), r.x + r.w]; return cuts.slice(1).map((b, i) => ({ ...r, x: cuts[i], w: b - cuts[i] })); }), split = parts.length > 1;
         return (
           <figure key={q.id} className="welev-wall">
-            <figcaption><b>{tag}</b> {q.name} · קיר {SIDE_HE[q.side!]} · {dim(q.w, q.h)} ס"מ{pls.length > 1 ? ` · ${pls.length} חתיכות` : ' · חתיכה אחת'}{wins.length ? ` · ${wins.length} ${wins.length > 1 ? 'חלונות' : 'חלון'}` : ''}</figcaption>
+            <figcaption><b>{tag}</b> {q.name} · קיר {SIDE_HE[q.side!]} · {dim(q.w, q.h)} ס"מ{split ? ` · ${parts.length} חתיכות` : ' · חתיכה אחת'}{wins.length ? ` · ${wins.length} ${wins.length > 1 ? 'חלונות' : 'חלון'}` : ''}</figcaption>
             <svg viewBox={`${-pad} ${-pad} ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
               <defs>
                 {pls.map((pl) => { const s = segLocal(q, pl); return <clipPath key={pl.key} id={`we-${q.id}-${pl.seg}`}><path fillRule="evenodd" clipRule="evenodd" d={`M${s.x},0H${s.x + s.w}V${q.h}H${s.x}Z ${wins.map((c) => `M${c.x},${c.y}H${c.x + c.w}V${c.y + c.h}H${c.x}Z`).join(' ')}`} /></clipPath>; })}
@@ -44,15 +46,17 @@ export function WallElev({ project, nest, stoneUrl, only }: { project: Project; 
                 </g>
                 {wins.map((c) => <g key={c.id}><rect x={c.x} y={c.y} width={c.w} height={c.h} fill="#cfe1ee" stroke="#3a3d42" strokeWidth={fs * 0.22} /><line x1={c.x + c.w / 2} y1={c.y} x2={c.x + c.w / 2} y2={c.y + c.h} stroke="#3a3d42" strokeWidth={fs * 0.12} /></g>)}
                 {seams.map((at) => <line key={at} x1={at} y1={0} x2={at} y2={q.h} stroke="#E5484D" strokeWidth={fs * 0.16} strokeDasharray={`${fs * 0.5} ${fs * 0.35}`} />)}
+                {sp.seams.map((m, i) => <line key={i} x1={m.x} y1={m.y0} x2={m.x} y2={m.y1} stroke="#E5484D" strokeWidth={fs * 0.16} strokeDasharray={`${fs * 0.5} ${fs * 0.35}`} />)}
                 <rect x={0} y={0} width={q.w} height={q.h} fill="none" stroke="#1b1a18" strokeWidth={fs * 0.1} />
                 <line x1={0} y1={q.h} x2={q.w} y2={q.h} stroke="#1b1a18" strokeWidth={fs * 0.2} />
               </g>
               {/* כיתוב (לא מתהפך) */}
               <g fontSize={fs} textAnchor="middle" fill="#1b1a18" stroke="rgba(255,255,255,.9)" strokeWidth={fs * 0.22} paintOrder="stroke">
-                {pls.map((pl) => { const s = segLocal(q, pl); return <text key={pl.key} x={X(s.x + s.w / 2)} y={-fs * 0.55} fontWeight={700}>{`\u200E${tag}${pls.length > 1 ? pl.seg + 1 : ''} · ${cm(s.w)}×${cm(q.h)}`}</text>; })}
+                {parts.map((r, i) => r.kind === 'full' || !split
+                  ? <text key={i} x={X(r.x + r.w / 2)} y={-fs * 0.55} fontWeight={700}>{`\u200E${tag}${split ? i + 1 : ''} · ${cm(r.w)}×${cm(r.h)}`}</text>
+                  : r.h > fs * 2.6 ? <text key={i} x={X(r.x + r.w / 2)} y={r.y + r.h / 2 - fs * 0.15} fontWeight={700} fontSize={fs * 0.82}>{`\u200E${tag}${i + 1} · ${cm(r.w)}×${cm(r.h)}`}</text> : <text key={i} x={X(r.x + r.w / 2)} y={r.y + r.h / 2 + fs * 0.3} fontWeight={700} fontSize={Math.min(fs * 0.82, r.h * 0.6)}>{`\u200E${tag}${i + 1} · ${cm(r.w)}×${cm(r.h)}`}</text>)}
                 {seams.map((at) => <text key={at} x={X(at)} y={fs * 1.4} fill="#E5484D" fontSize={fs * 0.85}>חיבור · {cm(at)}</text>)}
                 {wins.map((c) => <text key={c.id} x={X(c.x + c.w / 2)} y={c.y + c.h / 2 + fs * 0.35}>חלון {dim(c.w, c.winH ?? c.h)}{c.winH ? ` · באבן ${cm(c.h)}` : ''}</text>)}
-                {wins.map((c) => q.h - c.y - c.h > fs * 1.3 && <text key={c.id + 's'} x={X(c.x + c.w / 2)} y={c.y + c.h + (q.h - c.y - c.h) / 2 + fs * 0.35} fontSize={fs * 0.8}>{cm(q.h - c.y - c.h)}</text>)}
                 <text x={q.w / 2} y={q.h + CT / 2 + fs * 0.35} fontSize={fs * 0.85}>משטח {htag} · {host.name}</text>
                 <text x={q.w / 2} y={q.h + CT + fs * 1.5} fontSize={fs * 0.85} stroke="none" fill="#6d665c">{cm(q.w)} ס"מ</text>
               </g>
