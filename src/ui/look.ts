@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 /** תאורת יום: שמש חמה ונמוכה (צללים ארוכים ורכים) עם מילוי מתון — יותר עומק, פחות "לבן שרוף". */
-export const DAY = { sun: 2.9, sunColor: 0xfff0d9, hemi: 0.26, env: 0.46, exposure: 0.98, bg: 0xe9e3d9, sunPos: [-4.4, 5.2, 3.4] as [number, number, number] };
+export const DAY = { sun: 2.3, sunColor: 0xfff0d9, hemi: 0.24, env: 0.44, exposure: 0.9, bg: 0xe9e3d9, sunPos: [-4.4, 5.2, 3.4] as [number, number, number] };
 
 const Grade = {
   uniforms: { tDiffuse: { value: null }, vignette: { value: 0.32 }, contrast: { value: 1.06 }, warmth: { value: 0.012 } },
