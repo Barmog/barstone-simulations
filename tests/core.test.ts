@@ -425,3 +425,12 @@ describe('חיפוי עם חלון = כמה חתיכות עם חיבורים', (
     const rows = jointRows(p, nest(p)).filter((r) => r.type.includes('חיבור בחיפוי')); expect(rows.length).toBe(2); expect(rows[0].len).toBe(150);
   });
 });
+
+it('מספור חתיכות החיפוי זהה בכל מקום: מבט חזית, לוח, DXF ורשימת חיתוך', async () => {
+  const { splashPieces } = await import('../src/core/model'); const { exportNestDxf } = await import('../src/core/dxf');
+  let p = setSplash(fromTemplate('straight'), '60'); const sp = p.pieces.find((x) => x.kind === 'splash')!; for (let i = 0; i < 2; i++) p = { ...p, cutouts: [...p.cutouts, newWindow(p, sp)!] };
+  const ps = splashPieces(sp, p.cutouts.filter((c) => c.kind === 'window')); expect(ps.map((r) => r.n)).toEqual([1, 2, 3, 4, 5]);
+  for (let i = 1; i < ps.length; i++) expect(ps[i].x).toBeGreaterThanOrEqual(ps[i - 1].x); // משמאל לימין
+  const dxf = exportNestDxf(nest(p).slabs, p), tagL = String.fromCharCode(65 + p.pieces.indexOf(sp));
+  for (const r of ps) expect(dxf).toContain(`${tagL}${r.n} ${Math.round(r.w)}x${Math.round(r.h)}`);
+});

@@ -334,6 +334,12 @@ export function splashParts(q: Piece, wins: { x: number; y: number; w: number; h
   return { parts, seams };
 }
 
+/** החתיכות הממוספרות של חיפוי (1, 2, 3…), משמאל לימין: החלוקה סביב חלונות, ובנוסף חיבורי אורך (cuts = מיקומי החיבורים לאורך החיפוי).
+ *  אותו מספור בכל מקום: מבט החזית, הפריסה על הלוח, קובץ החיתוך ורשימת החיתוך. */
+export function splashPieces(q: Piece, wins: { x: number; y: number; w: number; h: number }[], cuts: number[] = []): (SplashPart & { n: number })[] {
+  return splashParts(q, wins).parts.flatMap((r) => { const xs = [r.x, ...cuts.filter((at) => at > r.x + 1 && at < r.x + r.w - 1).sort((a, b) => a - b), r.x + r.w]; return xs.slice(1).map((b, i) => ({ ...r, x: xs[i], w: b - xs[i] })); }).map((r, i) => ({ ...r, n: i + 1 }));
+}
+
 /** ברירת המחדל לחלון בחיפוי: 100×100 ס"מ, 15 ס"מ מעל המשטח. */
 export const WINDOW_STD = { w: 1000, h: 1000, sill: 150 };
 /** חלון חדש בחיפוי: במידות הסטנדרט (או עד קצה החיפוי אם הוא נמוך), במקום הפנוי הרחב ביותר — כך אפשר להוסיף כמה חלונות. */

@@ -1,6 +1,6 @@
 // טופס ייצור: מה שהמפעל צריך אחרי שההדמיה אושרה במדידה — רשימת חיתוך, חיבורים, ומיקום כל חלק על הלוח.
 import { useEffect, useState } from 'react';
-import { CUT_HE, Piece, Project, SIDE_HE, Side, corners, hostEdge, isVertical, letter, longIsX, pieceLen, splashParts } from '../core/model';
+import { CUT_HE, Piece, Project, SIDE_HE, Side, corners, hostEdge, isVertical, letter, longIsX, pieceLen, splashParts, splashPieces } from '../core/model';
 import type { Focus } from './render';
 import type { Finish } from '../data/lucente';
 import { NestResult, isBody, plTurn } from '../core/nesting';
@@ -52,8 +52,9 @@ function fallFocus(key: string, h: Piece, side: Side, out: [number, number]): Fo
 }
 
 export function CutList({ project, nest, stoneName }: { project: Project; nest: NestResult | null; stoneName: string }) {
-  const partsOf = (p: Piece) => (p.kind === 'splash' ? splashParts(p, project.cutouts.filter((c) => c.pieceId === p.id && c.kind === 'window')).parts : []);
-  const segs = (p: Piece) => (nest?.joints || []).filter((j) => j.pieceId === p.id).length + Math.max(1, partsOf(p).length);
+  // חתיכות החיפוי, באותו מספור כמו במבט החזית ועל הלוח (כולל חיבורי אורך)
+  const partsOf = (p: Piece) => (p.kind === 'splash' ? splashPieces(p, project.cutouts.filter((c) => c.pieceId === p.id && c.kind === 'window'), (nest?.joints || []).filter((j) => j.pieceId === p.id).map((j) => j.at)) : []);
+  const segs = (p: Piece) => (partsOf(p).length > 1 ? partsOf(p).length : (nest?.joints || []).filter((j) => j.pieceId === p.id).length + 1);
   return (
     <table className="parts"><thead><tr><th>#</th><th>חלק</th><th>אורך × רוחב (מ"מ)</th><th>מקטעים</th><th>קנט</th><th>פתחים (מ"מ, מיקום מהפינה)</th><th>גיד</th><th>הערות</th></tr></thead><tbody>
       {project.pieces.map((p, i) => { const cuts = project.cutouts.filter((c) => c.pieceId === p.id), ap = !isVertical(p) && p.aprons.length && project.apronH ? project.apronH : 0; return (
@@ -61,7 +62,7 @@ export function CutList({ project, nest, stoneName }: { project: Project; nest: 
           <td>{ap ? `גרונג ${ap} · ${p.aprons.map((s) => SIDE_HE[s]).join(', ')}` : isVertical(p) ? '—' : 'ישר'}</td>
           <td>{cuts.map((c) => `${c.name || CUT_HE[c.kind]}${c.built ? ' בנוי' : ''} ${c.round ? `Ø${mm(c.w)}` : `${mm(c.w)}×${mm(c.h)}`} @ ${mm(c.x)},${mm(c.y)}`).join(' · ') || '—'}</td>
           <td>{p.grainLock ? 'נעול' : 'חופשי'}</td>
-          <td>{[partsOf(p).length > 1 ? `${partsOf(p).length} חתיכות: ${partsOf(p).map((r) => `\u200E${mm(r.w)}×${mm(r.h)}\u200E`).join(', ')}` : '', p.chamfers?.length ? `צורה קטומה: ${p.chamfers.map((c) => `נשאר ${mm(p.w - c.x)}/${mm(p.h - c.y)}`).join(', ')}` : p.outline ? 'צורה לא מלבנית (לפי DXF)' : '', p.kind === 'waterfall' ? 'גרונג 45° למשטח' : '', p.corner === 'miter' ? 'פינה 45°' : ''].filter(Boolean).join(' · ') || '—'}</td></tr>); })}
+          <td>{[partsOf(p).length > 1 ? `${partsOf(p).length} חתיכות: ${partsOf(p).map((r) => `\u200E${tag(project, p.id)}${r.n} ${mm(r.w)}×${mm(r.h)}\u200E`).join(' · ')}` : '', p.chamfers?.length ? `צורה קטומה: ${p.chamfers.map((c) => `נשאר ${mm(p.w - c.x)}/${mm(p.h - c.y)}`).join(', ')}` : p.outline ? 'צורה לא מלבנית (לפי DXF)' : '', p.kind === 'waterfall' ? 'גרונג 45° למשטח' : '', p.corner === 'miter' ? 'פינה 45°' : ''].filter(Boolean).join(' · ') || '—'}</td></tr>); })}
       <tr className="sum"><td /><td>{project.pieces.length} חלקים · {stoneName} · {project.thickness} מ"מ</td><td /><td /><td /><td>{project.cutouts.length} פתחים</td><td /><td /></tr>
     </tbody></table>
   );

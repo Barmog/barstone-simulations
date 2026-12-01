@@ -35,7 +35,7 @@ describe.each(Object.keys(SCENARIOS))('תרחיש %s', (name) => {
   it('קובץ החיתוך: כל גוף חלק מסומן באות שלו, פתחים וגרונג בשכבות, ואין NaN', () => {
     const d = exportNestDxf(n.slabs, p); expect(d).not.toMatch(/NaN|undefined|Infinity/);
     const bodies = n.slabs.flatMap((s) => s.placements).filter((q) => !q.stripOf && !q.extra).length;
-    expect((d.match(/\n(?:[A-Z]\d*) \d+x\d+/g) || []).length).toBe(bodies);
+    expect((d.match(/\n(?:[A-Z]\d*) \d+x\d+/g) || []).length).toBeGreaterThanOrEqual(bodies); // חיפוי עם חלון מקבל תווית לכל חתיכה
     if (p.cutouts.some((c) => c.kind !== 'faucet')) expect(d).toContain('CUTOUTS');
     if (p.apronH > p.thickness && p.pieces.some((q) => q.aprons.length)) expect(d).toContain('MITER45');
     expect(parseDxfLoops(d)).toBeGreaterThan(bodies); // נקרא חזרה כ-DXF תקין
