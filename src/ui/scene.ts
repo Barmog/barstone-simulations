@@ -11,16 +11,19 @@ function floorTexture(id: string) {
   const g = c.getContext('2d')!; g.fillStyle = f.a; g.fillRect(0, 0, 1024, 1024);
   const rnd = (n: number) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
   if (f.type === 'plank') {
-    const rows = f.rows || 8, rh = 1024 / rows;
+    // פרקט: לוחות צרים באורכים שונים, גוון שמשתנה מלוח ללוח, סיבי עץ לאורך הלוח ופאזה דקה בין הלוחות
+    const rows = f.rows || 12, rh = 1024 / rows;
     for (let row = 0; row < rows; row++) {
-      let x = -(rnd(row + 1) * 300), n = row * 7;
+      let x = -(rnd(row + 1) * 420), n = row * 7;
       while (x < 1024) {
-        const w = 300 + rnd(n + 3) * 220;
-        g.fillStyle = rnd(n + 9) > 0.5 ? f.a : f.b; g.fillRect(x, row * rh, w, rh);
-        g.fillStyle = `rgba(0,0,0,${rnd(n + 5) * 0.07})`; g.fillRect(x, row * rh, w, rh);
-        g.fillStyle = f.line; g.fillRect(x + w - 2, row * rh, 2, rh); x += w; n++;
+        const w = 380 + rnd(n + 3) * 360, y = row * rh;
+        g.fillStyle = rnd(n + 9) > 0.5 ? f.a : f.b; g.fillRect(x, y, w, rh);
+        g.fillStyle = `rgba(${rnd(n + 2) > 0.5 ? '255,244,225' : '40,24,8'},${0.03 + rnd(n + 5) * 0.09})`; g.fillRect(x, y, w, rh);
+        for (let k = 0; k < 9; k++) { const gy = y + 3 + rnd(n + k * 1.7) * (rh - 6), amp = 1 + rnd(n + k) * 2.5; g.strokeStyle = `rgba(60,38,16,${0.05 + rnd(n + k * 3.1) * 0.09})`; g.lineWidth = 0.6 + rnd(n + k * 2.3) * 1.1; g.beginPath(); g.moveTo(x, gy);
+          for (let t = 0; t <= w; t += 40) g.lineTo(x + t, gy + Math.sin(t / 70 + rnd(n + k) * 6) * amp); g.stroke(); }
+        g.fillStyle = f.line; g.fillRect(x + w - 1.5, y, 1.5, rh); x += w; n++;
       }
-      g.fillStyle = f.line; g.fillRect(0, row * rh, 1024, 2);
+      g.fillStyle = f.line; g.fillRect(0, row * rh, 1024, 1.5);
     }
   } else if (f.type === 'tile' || f.type === 'checker') {
     const n = f.tiles || 4, t = 1024 / n;
@@ -39,6 +42,20 @@ function floorTexture(id: string) {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const rep = f.type === 'plank' ? (f.rows ? 12 : 9) : f.type === 'tile' ? 16 / ((f.tiles || 4) * (f.id === 'porcelain-beige' ? 0.8 : 0.6)) : f.type === 'checker' ? 16 / ((f.tiles || 6) * 0.4) : 5;
   t.repeat.set(rep, rep); return t;
+}
+
+/** הנוף שמאחורי החלון: שמיים, אובך באופק וירוק מטושטש — כדי שחלון ייראה כמו חלון ולא כמו מלבן כחול. */
+let outdoorTex: THREE.CanvasTexture | null = null;
+function outdoor(): THREE.CanvasTexture {
+  if (outdoorTex) return outdoorTex;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d')!;
+  const sky = g.createLinearGradient(0, 0, 0, 256); sky.addColorStop(0, '#86b3de'); sky.addColorStop(0.45, '#b9d5ec'); sky.addColorStop(0.62, '#dfe9ea'); sky.addColorStop(0.68, '#a9b9a0'); sky.addColorStop(1, '#7d9774'); g.fillStyle = sky; g.fillRect(0, 0, 256, 256);
+  const rnd = (n: number) => { const x = Math.sin(n * 91.7) * 43758.5453; return x - Math.floor(x); };
+  g.filter = 'blur(7px)'; // נוף מחוץ לפוקוס, כמו בצילום
+  for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(${105 + rnd(i) * 40},${135 + rnd(i + 2) * 40},${100 + rnd(i + 4) * 30},0.45)`; g.beginPath(); g.ellipse(rnd(i + 0.3) * 256, 158 + rnd(i + 0.6) * 70, 22 + rnd(i) * 34, 14 + rnd(i + 1) * 22, 0, 0, 7); g.fill(); }
+  for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(255,255,255,0.4)'; g.beginPath(); g.ellipse(rnd(i + 7) * 256, 30 + rnd(i + 8) * 70, 34 + rnd(i) * 30, 9 + rnd(i + 3) * 8, 0, 0, 7); g.fill(); }
+  g.filter = 'none';
+  outdoorTex = new THREE.CanvasTexture(c); outdoorTex.colorSpace = THREE.SRGBColorSpace; return outdoorTex;
 }
 
 export interface Built { group: THREE.Group; center: THREE.Vector3; radius: number; lamps: THREE.Vector3[]; sinks: THREE.Vector3[] }
@@ -439,13 +456,13 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     }
     for (const c of wins) {
       // זכוכית בגוון שמיים ומסגרת אלומיניום דקה, כדי שייראה כמו חלון אמיתי
-      const glassMat = new THREE.MeshStandardMaterial({ color: 0x9fc4dd, roughness: 0.08, metalness: 0.25, emissive: 0x6f9fc2, emissiveIntensity: 0.45 });
+      const glassMat = new THREE.MeshBasicMaterial({ map: outdoor(), color: 0xe4e4e4, toneMapped: false }); // הנוף עצמו מאיר: לא מושפע מתאורת החדר
       const frameMat = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.4, metalness: 0.7 }), F = 30;
       const wh = Math.max(c.h, c.winH || 0), a = o0 + c.x + c.w / 2, yc = y0 + (q.h - c.y - c.h) + wh / 2, // החלון בגובה האמיתי שלו, גם אם החיפוי נמוך ממנו
          back = (d: number) => [(e.x + e.dx * a + e.nx * d) * S, (e.y + e.dy * a + e.ny * d) * S] as const;
-      const glass = new THREE.Mesh(new THREE.PlaneGeometry((c.w - F) * S, (wh - F) * S), glassMat); const [gx, gz] = back(6); glass.position.set(gx, yc * S, gz); if (e.dy) glass.rotation.y = -Math.PI / 2; add(glass);
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry((c.w - F) * S, (wh - F) * S), glassMat); const [gx, gz] = back(-1.5); /* מילימטר וחצי לפני פני הקיר, כדי שהנוף ייראה ולא ייבלע בתוך הקיר */ glass.position.set(gx, yc * S, gz); if (e.dy) glass.rotation.y = -Math.PI / 2; add(glass);
       for (const [w, h, dx, dy] of [[c.w, F, 0, (wh - F) / 2], [c.w, F, 0, -(wh - F) / 2], [F, wh, (c.w - F) / 2, 0], [F, wh, -(c.w - F) / 2, 0], [F * 0.6, wh - F, 0, 0]] as const) {
-        const fr = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, 12 * S), frameMat), [fx, fz] = back(4);
+        const fr = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, 12 * S), frameMat), [fx, fz] = back(-5);
         fr.position.set(fx + e.dx * dx * S, (yc + dy) * S, fz + e.dy * dx * S); if (e.dy) fr.rotation.y = -Math.PI / 2; add(fr);
       }
     }
@@ -487,11 +504,37 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     }
   }
 
+  // --- אביזרי סטיילינג: קרש חיתוך, קערת פירות ועציץ, במקום פנוי על המשטח הראשי (לא על כיור / כיריים) ---
+  if (project.props !== false) {
+    const main = flat.filter((q) => q.wall && q.kind === 'counter' && !q.outline).sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h))[0];
+    if (main) {
+      const lx = longIsX(main), L = lx ? main.w : main.h, D = lx ? main.h : main.w, cs = project.cutouts.filter((c) => c.pieceId === main.id).map((c) => (lx ? [c.x - 70, c.x + c.w + 70] : [c.y - 70, c.y + c.h + 70]));
+      const free = (a: number, w: number) => a - w / 2 > 60 && a + w / 2 < L - 60 && !cs.some(([p0, p1]) => a + w / 2 > p0 && a - w / 2 < p1);
+      const spots: number[] = []; for (let a = 150; a < L - 150 && spots.length < 2; a += 50) if (free(a, 300) && !spots.some((q) => Math.abs(q - a) < 600)) spots.push(a);
+      // עומק: קרוב לקיר (שליש אחורי של המשטח)
+      const wallIn = main.wall === 'back' || main.wall === 'left' ? 0.3 : 0.7, at = (a: number, dOff = 0) => (lx ? [main.x + a, main.y + D * wallIn + dOff] : [main.x + D * wallIn + dOff, main.y + a]);
+      const wood = new THREE.MeshStandardMaterial({ color: 0xb98a55, roughness: 0.55 }), clay = new THREE.MeshStandardMaterial({ color: 0xe9e2d6, roughness: 0.5 }), leaf = new THREE.MeshStandardMaterial({ color: 0x4f7a45, roughness: 0.7 });
+      if (spots[0] !== undefined) {
+        const [x, z] = at(spots[0]); // קרש חיתוך נשען על הקיר + קערת פירות
+        const board = new THREE.Mesh(new THREE.BoxGeometry(260 * S, 360 * S, 18 * S), wood); const bx = lx ? x - 120 : main.x + (main.wall === 'left' ? 40 : D - 40), bz = lx ? main.y + (main.wall === 'back' ? 40 : D - 40) : z - 120;
+        board.position.set(bx * S, (H + 175) * S, bz * S); if (lx) board.rotation.x = (main.wall === 'back' ? -1 : 1) * 0.14; else { board.rotation.y = Math.PI / 2; board.rotation.z = (main.wall === 'left' ? 1 : -1) * 0.14; } add(board);
+        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(120 * S, 75 * S, 70 * S, 28, 1, true), clay); (bowl.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide; bowl.position.set((x + (lx ? 110 : 0)) * S, (H + 36) * S, (z + (lx ? 0 : 110)) * S); add(bowl);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(75 * S, 75 * S, 6 * S, 28), clay); base.position.set(bowl.position.x, (H + 4) * S, bowl.position.z); add(base);
+        [[0xd8862b, -35, 0], [0xc9a227, 30, 22], [0x9c2f24, 12, -38], [0xd8862b, -8, 34]].forEach(([c, dx, dz], i) => { const f = new THREE.Mesh(new THREE.SphereGeometry((36 + (i % 2) * 5) * S, 18, 14), new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 })); f.position.set(bowl.position.x + dx * S, (H + 58) * S, bowl.position.z + dz * S); add(f); });
+      }
+      if (spots[1] !== undefined) {
+        const [x, z] = at(spots[1]); // עציץ תבלינים
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(62 * S, 48 * S, 110 * S, 24), clay); pot.position.set(x * S, (H + 55) * S, z * S); add(pot);
+        for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2, r = 30 + (i % 3) * 16, lf = new THREE.Mesh(new THREE.SphereGeometry((24 + (i % 4) * 5) * S, 10, 8), leaf); lf.scale.set(1, 1.5, 0.7); lf.position.set((x + Math.cos(a) * r) * S, (H + 150 + (i % 5) * 26) * S, (z + Math.sin(a) * r) * S); lf.rotation.y = a; add(lf); }
+      }
+    }
+  }
+
   // --- רצפה ---
   const xs = flat.flatMap((p) => [p.x, p.x + p.w]), zs = flat.flatMap((p) => [p.y, p.y + p.h]);
   const bx0 = Math.min(0, ...xs), bx1 = Math.max(1000, ...xs), bz0 = Math.min(0, ...zs), bz1 = Math.max(600, ...zs);
   const center = new THREE.Vector3(((bx0 + bx1) / 2) * S, 0.75, ((bz0 + bz1) / 2) * S), radius = (Math.hypot(bx1 - bx0, bz1 - bz0) / 2) * S;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ map: floorTexture(project.floor), roughness: floorById(project.floor).type === 'plank' ? 0.55 : 0.35 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ map: floorTexture(project.floor), roughness: floorById(project.floor).type === 'plank' ? 0.46 : 0.3, envMapIntensity: 0.75 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(center.x, 0, center.z); floor.receiveShadow = true; group.add(floor);
   return { group, center, radius, lamps, sinks };
 }
