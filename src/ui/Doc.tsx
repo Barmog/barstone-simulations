@@ -16,6 +16,7 @@ import { useOrder } from './Studio';
 import { ViewName, renderViews } from './render';
 import { COLORS, edgeDetailSvg, edgeProfileSvg, slabImages } from './drawings';
 import { DimPlan } from './DimPlan';
+import { WallElev } from './WallElev';
 import { pagesToPdf } from './pdf';
 import { ShareModal, syncOdooSim, useShares } from './Share';
 import { FINISH_HE, stoneFinish } from '../data/lucente';
@@ -183,6 +184,10 @@ export function Doc({ id }: { id: string }) {
         {jointRows(project, nest).some((r) => r.focus) && page('טופס ייצור · חיבורים מקרוב', <>
           <JointShots project={project} nest={nest} shots={jshots} max={9} />
           <p className="fine">המספרים תואמים לטבלת החיבורים. התקריב מראה את קו ההדבקה ואת המשך הגיד בין החלקים.</p>
+        </>)}
+        {project.pieces.some((q) => q.kind === 'splash') && page('טופס ייצור · חיפוי קיר (מבט חזית)', <>
+          <WallElev project={project} nest={nest} stoneUrl={stone.url} />
+          <p className="fine">כל קיר פרוש כמו שרואים אותו מהמטבח. קו אדום מקווקו = חיבור בין חתיכות (המידה מתחילת החיפוי). הפס הכהה למטה הוא המשטח שמתחת. חלון: רוחב × גובה, והמספר שמתחתיו הוא גובה האבן מתחת לחלון.</p>
         </>)}
         {nest && nest.slabs.map((_, i) => i % 2 === 0 && page(`טופס ייצור · פריסה על הלוח${nest.slabs.length > 2 ? ` (${i / 2 + 1}/${Math.ceil(nest.slabs.length / 2)})` : ''}`, <>
           <div className={`prodslabs ${nest.slabs.length - i === 1 ? 'one' : ''}`}>{[i, i + 1].filter((k) => k < nest.slabs.length).map((k) => <figure key={k}>{slabs[k] ? <img src={slabs[k]} alt={`לוח ${k + 1}`} /> : <div className="ph"><span className="spin dark" /></div>}<SlabTable project={project} nest={nest} slab={k} /></figure>)}</div>

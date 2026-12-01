@@ -426,3 +426,10 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border-radius: 5px; backgrou
 .crop-clean { position: relative; line-height: 0; }
 .crop-clean .crop-prev { width: 100%; display: block; }
 .crop-live { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+/* מבט חזית על החיפוי */
+.welev { display: flex; flex-direction: column; gap: 16px; }
+.welev-wall { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.welev-wall figcaption { font-size: 13.5px; } .welev-wall figcaption b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: 6px; background: #1b1a18; color: #fff; font-size: 12px; font-family: var(--mono); margin-inline-end: 4px; }
+.welev-wall svg { border-radius: 10px; background: #f3efe8; }
+.a3 .welev { flex: 1; min-height: 0; } .a3 .welev-wall svg { max-height: 420px; }

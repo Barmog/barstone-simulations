@@ -62,6 +62,8 @@ export interface Cutout {
   /** כיור: התקנה תחתונה / שטוחה / עליונה. */
   mount?: 'under' | 'flush' | 'top';
   /** כיור בנוי מאבן (נחתך מהלוח) או כיור קנוי. */
+  /** חלון בחיפוי נמוך: הגובה האמיתי של החלון (האבן נחתכת רק עד קצה החיפוי, אבל בהדמיה רואים את החלון כולו). */
+  winH?: number;
   built?: boolean;
   /** רוחב ארון הכיור במ"מ (600 / 700 / 800 / 900). */
   cabinet?: number;
@@ -294,6 +296,36 @@ export function setSplash(pr: Project, mode: 'none' | '60' | 'uppers' | 'ceiling
     const { lead, tail } = cornerExt(pr, q), a = lead ? lead - pr.thickness : 0, b = tail ? tail - pr.thickness : 0;
     return piece({ kind: 'splash', name: 'חיפוי קיר', w: sideLen(q, q.wall!) + a + b, h, host: q.id, side: q.wall, off: a ? -a : undefined });
   })] };
+}
+
+/** חיפוי קיר ממשיך תמיד עד הפינה: חיפוי שמתחיל בתחילת המשטח או מגיע עד סופו נמתח אוטומטית עד הקיר הניצב
+ *  (בפינת L / U), כך שלא נשאר קיר חשוף בפינה. חיפוי שקוצר בכוונה (לא מגיע לקצה המשטח) לא משתנה. חלונות נשארים במקומם על הקיר. */
+export function autoCorners(pr: Project): Project {
+  let changed = false, cutouts = pr.cutouts;
+  const pieces = pr.pieces.map((q) => {
+    if (q.kind !== 'splash' || !q.host || !q.side) return q;
+    const host = pr.pieces.find((x) => x.id === q.host); if (!host?.wall || q.side !== host.wall) return q;
+    const { lead, tail } = cornerExt(pr, host), a = lead ? lead - pr.thickness : 0, b = tail ? tail - pr.thickness : 0, len = sideLen(host, host.wall);
+    const o0 = q.off || 0, end = o0 + q.w, s1 = o0 <= 5 ? -a : o0, e1 = end >= len - 5 ? len + b : end;
+    if (Math.abs(s1 - o0) < 1 && Math.abs(e1 - end) < 1) return q;
+    changed = true;
+    if (Math.abs(s1 - o0) >= 1) cutouts = cutouts.map((c) => (c.pieceId === q.id ? { ...c, x: Math.max(0, Math.round(c.x + o0 - s1)) } : c));
+    return { ...q, off: s1 ? s1 : undefined, w: e1 - s1 };
+  });
+  return changed ? { ...pr, pieces, cutouts } : pr;
+}
+
+/** ברירת המחדל לחלון בחיפוי: 100×100 ס"מ, 15 ס"מ מעל המשטח. */
+export const WINDOW_STD = { w: 1000, h: 1000, sill: 150 };
+/** חלון חדש בחיפוי: במידות הסטנדרט (או עד קצה החיפוי אם הוא נמוך), במקום הפנוי הרחב ביותר — כך אפשר להוסיף כמה חלונות. */
+export function newWindow(pr: Project, splash: Piece): Cutout | null {
+  const wins = pr.cutouts.filter((c) => c.pieceId === splash.id && c.kind === 'window').sort((a, b) => a.x - b.x);
+  const sill = Math.min(WINDOW_STD.sill, Math.max(0, splash.h - 200)), h = Math.min(WINDOW_STD.h, splash.h - sill); if (h < 100) return null;
+  // הרווח הפנוי הרחב ביותר לאורך החיפוי
+  const pts = [0, ...wins.flatMap((c) => [c.x, c.x + c.w]), splash.w]; let g0 = 0, g1 = 0;
+  for (let i = 0; i < pts.length; i += 2) if (pts[i + 1] - pts[i] > g1 - g0) { g0 = pts[i]; g1 = pts[i + 1]; }
+  const gap = g1 - g0, margin = wins.length ? 150 : 100, w = Math.min(WINDOW_STD.w, gap - 2 * margin); if (w < 300) return null;
+  return { id: uid('c'), pieceId: splash.id, kind: 'window', name: 'חלון', x: Math.round(g0 + (gap - w) / 2), y: Math.round(splash.h - sill - h), w, h, ...(h < WINDOW_STD.h ? { winH: WINDOW_STD.h } : {}) };
 }
 
 /** סיבוב צלע ב-90° עם כיוון השעון (בתוכנית, y כלפי מטה): אחורי → ימין → קדמי → שמאל. */

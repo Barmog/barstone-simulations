@@ -1,6 +1,6 @@
 // מצב האפליקציה: ההזמנה הפתוחה, היסטוריית ביטול/חזרה, בחירה, ושמירה אוטומטית.
 import { create } from 'zustand';
-import { Cutout, Piece, Project } from './core/model';
+import { Cutout, Piece, Project, autoCorners } from './core/model';
 import { NestResult, nest } from './core/nesting';
 import { Issue, check } from './core/checks';
 import { Order, Stone, repo } from './data/repo';
@@ -57,11 +57,12 @@ export const useStore = create<State>((set, get) => {
     say(m) { set({ chat: [...get().chat, m] }); },
     openPortal(order) { const g = get(); if (g.order && !g.portal && g.save !== 'saved') void g.flush(); clearTimeout(timer); lastKey = ''; set({ portal: true, step: 'dims', chat: [], order, project: order.project, past: [], future: [], sel: null, save: 'saved', ...derive(order.project) }); },
     // לפני שמחליפים הזמנה: שומרים את השינויים האחרונים של הקודמת (לא מאבדים עריכה שעוד ממתינה לשמירה)
-    open(order) { const g = get(); if (g.order && !g.portal && g.order.id !== order.id && g.save !== 'saved') void g.flush(); clearTimeout(timer); lastKey = ''; set({ portal: false, step: 'dims', chat: [], order, project: order.project, past: [], future: [], sel: null, save: 'saved', ...derive(order.project) }); },
+    open(order) { const g = get(); if (g.order && !g.portal && g.order.id !== order.id && g.save !== 'saved') void g.flush(); clearTimeout(timer); lastKey = ''; const project = autoCorners(order.project); set({ portal: false, step: 'dims', chat: [], order, project, past: [], future: [], sel: null, save: 'saved', ...derive(project) }); },
     close() { get().flush(); set({ order: null, project: null, past: [], future: [], sel: null, nest: null, issues: [] }); },
     apply(fn, coalesce) {
       const cur = get().project; if (!cur) return;
-      const next = fn(cur); if (next === cur) return;
+      const raw = fn(cur); if (raw === cur) return;
+      const next = get().portal ? raw : autoCorners(raw); // חיפוי ממשיך תמיד עד הפינה
       const t = Date.now(), merge = !!coalesce && coalesce === lastKey && t - lastAt < 1200;
       lastKey = coalesce || ''; lastAt = t;
       commit(next, { past: merge ? get().past : [...get().past.slice(-99), cur], future: [] });

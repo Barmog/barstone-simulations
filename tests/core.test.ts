@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { fromLegacy, fromTemplate, piece, emptyProject, pieceLen, rotatePiece } from '../src/core/model';
+import { fromLegacy, fromTemplate, piece, emptyProject, pieceLen, rotatePiece, autoCorners, newWindow, setSplash, WINDOW_STD } from '../src/core/model';
 import { nest, localToSlab, slabToLocalMatrix, splitPoints } from '../src/core/nesting';
 import { check } from '../src/core/checks';
 import { parseDxf, exportNestDxf } from '../src/core/dxf';
@@ -374,5 +374,31 @@ describe('חלון בחיפוי: פסים סביב החלון, כל פס לפי 
     const { windowStrips } = await import('../src/core/pricing');
     const st = windowStrips(piece({ kind: 'splash', name: 'x', x: 0, y: 0, w: 2000, h: 1600, aprons: [] }), [{ x: 0, y: 650, w: 900, h: 800 }]);
     expect(st).toEqual([{ kind: 'above', len: 900, wid: 650 }, { kind: 'below', len: 900, wid: 150 }, { kind: 'full', len: 1100, wid: 1600 }]);
+  });
+});
+
+describe('חיפוי וחלונות', () => {
+  it('חלון חדש: 100×100, 15 ס"מ מעל המשטח; בחיפוי נמוך נחתך עד קצה החיפוי ושומר את הגובה האמיתי', () => {
+    const tall = setSplash(fromTemplate('straight'), 'ceiling'), sp = tall.pieces.find((q) => q.kind === 'splash')!, c = newWindow(tall, sp)!;
+    expect([c.w, c.h, sp.h - c.y - c.h, c.winH]).toEqual([WINDOW_STD.w, WINDOW_STD.h, WINDOW_STD.sill, undefined]);
+    const low = setSplash(fromTemplate('straight'), '60'), sl = low.pieces.find((q) => q.kind === 'splash')!, d = newWindow(low, sl)!;
+    expect([d.h, d.y, d.winH]).toEqual([450, 0, 1000]);
+  });
+  it('אפשר להוסיף כמה חלונות, והם לא עולים זה על זה', () => {
+    let p = setSplash(fromTemplate('straight'), '60'); const sp = p.pieces.find((q) => q.kind === 'splash')!;
+    for (let i = 0; i < 2; i++) p = { ...p, cutouts: [...p.cutouts, newWindow(p, sp)!] };
+    const w = p.cutouts.filter((c) => c.kind === 'window').sort((a, b) => a.x - b.x);
+    expect(w.length).toBe(2); expect(w[0].x + w[0].w).toBeLessThanOrEqual(w[1].x); expect(w[1].x + w[1].w).toBeLessThanOrEqual(sp.w);
+    expect(check(p, nest(p)).filter((i) => i.level === 'error')).toEqual([]);
+  });
+  it('חיפוי נמתח אוטומטית עד הפינה כשמוסיפים רגל L, והחלון נשאר במקומו על הקיר', () => {
+    let p = fromTemplate('straight'); const main = p.pieces[0], sp = p.pieces.find((q) => q.kind === 'splash')!;
+    p = { ...p, cutouts: [...p.cutouts, { id: 'w', pieceId: sp.id, kind: 'window', x: 300, y: 0, w: 800, h: 450 } as any] };
+    // רגל שממשיכה את המשטח הראשי שמאלה לאורך הקיר השמאלי: הקיר האחורי מתארך עד הפינה
+    p = { ...p, pieces: [...p.pieces, piece({ kind: 'counter', name: 'רגל', x: -620, y: 0, w: 620, h: 2000, wall: 'left', aprons: ['right'] })] };
+    const q = autoCorners(p), s2 = q.pieces.find((x) => x.id === sp.id)!, w2 = q.cutouts.find((c) => c.id === 'w')!;
+    expect(s2.off).toBe(-(620 - p.thickness)); expect(s2.w).toBe(main.w + 620 - p.thickness);
+    expect((s2.off || 0) + w2.x).toBe(300); // אותו מקום על הקיר
+    expect(autoCorners(q)).toBe(q); // יציב: הפעלה חוזרת לא משנה כלום
   });
 });

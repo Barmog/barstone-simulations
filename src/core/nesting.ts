@@ -335,6 +335,10 @@ export function localToSlab(p: Piece, pl: Placement, lx: number, ly: number): { 
 
 /** מטריצת SVG שממפה את תמונת הלוח (במ"מ) אל מיקום המקטע (ox,oy = ראשית החלק במרחב היעד). */
 export function slabToLocalMatrix(p: Piece, pl: Placement, ox = 0, oy = 0): string {
+  if (pl.map) { // חיפוי צמוד למשטח: ההפך של המיפוי האפיני שלו
+    const [a, b, c, d, e, f] = pl.map, det = a * d - b * c || 1;
+    return `matrix(${d / det},${-c / det},${-b / det},${a / det},${(-d * e + b * f) / det + ox},${(c * e - a * f) / det + oy})`;
+  }
   const s = segLocal(p, pl), sameAxis = longIsX(p) !== pl.rot, v = pl.pivot, b = v ? flipRect(pl.body, v[0], v[1]) : pl.body;
   // SVG: x' = a·x + c·y + e, y' = b·x + d·y + f
   let [a, bb, c, d, e, f] = sameAxis ? [1, 0, 0, 1, ox + s.x - b.x, oy + s.y - b.y] : [0, 1, -1, 0, ox + s.x + b.h + b.y, oy + s.y - b.x];

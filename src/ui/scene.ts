@@ -91,6 +91,8 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   // מפל / רגל: תמיד גרונג 45° — המשטח נחתך באלכסון בצד המפל, והמפל עולה עד גובה המשטח, כך שלא רואים עובי בפינה
   // חיפוי גבוה (מעל תחתית הארונות העליונים, למשל עד התקרה): בקיר הזה אין ארונות עליונים — אחרת הם מכסים את האבן ואת החלון
   const tallSplash = (p: Piece) => project.pieces.some((q) => q.kind === 'splash' && q.host === p.id && q.side === p.wall && H + q.h > upperBottom(project) + 60);
+  /** טווחי החלונות לאורך צלע הקיר של המשטח (מ"מ מתחילת הצלע). */
+  const winSpans = (p: Piece): number[][] => project.pieces.filter((q) => q.kind === 'splash' && q.host === p.id && q.side === p.wall).flatMap((q) => project.cutouts.filter((c) => c.pieceId === q.id && c.kind === 'window').map((c) => [(q.off || 0) + c.x, (q.off || 0) + c.x + c.w]));
   const fallsOf = (p: Piece) => project.pieces.filter((w) => w.kind === 'waterfall' && w.host === p.id && w.side).map((w) => w.side!) as Side[];
   type Edge = ReturnType<typeof hostEdge> & { fall0?: boolean; fall1?: boolean };
   /** חיתוך 45° בתחתית המשטח לאורך צלעות גרונג (מפל / קנט), גם באלכסון של חלק קטום.
@@ -226,8 +228,11 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
       const w = box(e.dx ? e.len + 900 : wt, wh, e.dx ? wt : e.len + 900, wallMat, cx, wh / 2, cz); w.traverse((o) => (o.castShadow = false)); w.userData.wallN = [e.nx, e.ny];
       const mark = group.children.length; // כל מה שנוסף מכאן (ארונות עליונים, תאורה) שייך לקיר הזה ומוסתר יחד איתו
       // בפינה הארונות העליונים ממשיכים עד הארון של הקיר הניצב (שעומקו 35 ס"מ)
-      const ce = cornerExt(project, p), l0 = Math.max(0, ce.lead - 350), t0 = Math.max(0, ce.tail - 350), eu = { ...e, x: e.x - e.dx * l0, y: e.y - e.dy * l0, len: e.len + l0 + t0 };
-      if (project.uppers && p.kind === 'counter' && e.len > 900 && !tallSplash(p)) {
+      const ce = cornerExt(project, p), l0 = Math.max(0, ce.lead - 350), t0 = Math.max(0, ce.tail - 350), euAll = { ...e, x: e.x - e.dx * l0, y: e.y - e.dy * l0, len: e.len + l0 + t0 };
+      // מעל חלון אין נגרות: הארונות העליונים נקטעים בכל חלון (עם 5 ס"מ מרווח מכל צד)
+      const gaps = winSpans(p).map(([a, b]) => [a + l0 - 50, b + l0 + 50]).sort((x, y) => x[0] - y[0]), upSegs: typeof euAll[] = [];
+      { let at = 0; for (const [a, b] of [...gaps, [euAll.len, euAll.len]]) { if (a - at >= 300) upSegs.push({ ...euAll, x: euAll.x + euAll.dx * at, y: euAll.y + euAll.dy * at, len: a - at }); at = Math.max(at, b); } }
+      if (project.uppers && p.kind === 'counter' && e.len > 900 && !tallSplash(p)) for (const eu of upSegs) {
         const d = 350, ub = upperBottom(project), uh = UPPER_TOP - ub, ux = eu.x + (eu.dx * eu.len) / 2 - (eu.nx * d) / 2, uz = eu.y + (eu.dy * eu.len) / 2 - (eu.ny * d) / 2;
         const along = (a: number, off: number, y: number, w: number, h: number, t: number, mat: THREE.Material) => box(eu.dx ? w : t, h, eu.dx ? t : w, mat, eu.x + eu.dx * a - eu.nx * off, y, eu.y + eu.dy * a - eu.ny * off);
         if (upStyle === 'shelves') {
@@ -431,9 +436,10 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
       // זכוכית בגוון שמיים ומסגרת אלומיניום דקה, כדי שייראה כמו חלון אמיתי
       const glassMat = new THREE.MeshStandardMaterial({ color: 0x9fc4dd, roughness: 0.08, metalness: 0.25, emissive: 0x6f9fc2, emissiveIntensity: 0.45 });
       const frameMat = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.4, metalness: 0.7 }), F = 30;
-      const a = o0 + c.x + c.w / 2, yc = y0 + q.h - c.y - c.h / 2, back = (d: number) => [(e.x + e.dx * a + e.nx * d) * S, (e.y + e.dy * a + e.ny * d) * S] as const;
-      const glass = new THREE.Mesh(new THREE.PlaneGeometry((c.w - F) * S, (c.h - F) * S), glassMat); const [gx, gz] = back(6); glass.position.set(gx, yc * S, gz); if (e.dy) glass.rotation.y = -Math.PI / 2; add(glass);
-      for (const [w, h, dx, dy] of [[c.w, F, 0, (c.h - F) / 2], [c.w, F, 0, -(c.h - F) / 2], [F, c.h, (c.w - F) / 2, 0], [F, c.h, -(c.w - F) / 2, 0], [F * 0.6, c.h - F, 0, 0]] as const) {
+      const wh = Math.max(c.h, c.winH || 0), a = o0 + c.x + c.w / 2, yc = y0 + (q.h - c.y - c.h) + wh / 2, // החלון בגובה האמיתי שלו, גם אם החיפוי נמוך ממנו
+         back = (d: number) => [(e.x + e.dx * a + e.nx * d) * S, (e.y + e.dy * a + e.ny * d) * S] as const;
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry((c.w - F) * S, (wh - F) * S), glassMat); const [gx, gz] = back(6); glass.position.set(gx, yc * S, gz); if (e.dy) glass.rotation.y = -Math.PI / 2; add(glass);
+      for (const [w, h, dx, dy] of [[c.w, F, 0, (wh - F) / 2], [c.w, F, 0, -(wh - F) / 2], [F, wh, (c.w - F) / 2, 0], [F, wh, -(c.w - F) / 2, 0], [F * 0.6, wh - F, 0, 0]] as const) {
         const fr = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, 12 * S), frameMat), [fx, fz] = back(4);
         fr.position.set(fx + e.dx * dx * S, (yc + dy) * S, fz + e.dy * dx * S); if (e.dy) fr.rotation.y = -Math.PI / 2; add(fr);
       }
@@ -445,6 +451,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     const hoodMat = new THREE.MeshStandardMaterial({ color: 0xb9bdc2, roughness: 0.3, metalness: 0.9 }), glassBlk = new THREE.MeshPhysicalMaterial({ color: 0x111214, roughness: 0.05, clearcoat: 1 });
     for (const c of project.cutouts.filter((q) => q.kind === 'cooktop')) {
       const p = byId.get(c.pieceId); if (!p?.wall) continue; const mark = group.children.length;
+      { const along = longIsX(p) ? c.x + c.w / 2 : c.y + c.h / 2; if (winSpans(p).some(([a, b]) => along > a - 50 && along < b + 50)) continue; } // כיריים מתחת לחלון: אין קולט על הקיר
       const e = hostEdge(p, p.wall), cx = p.x + c.x + c.w / 2, cz = p.y + c.y + c.h / 2, hw = Math.max(600, c.w + 120), lx = !!e.dx;
       const wx = lx ? cx : e.x - e.nx * 250, wz = lx ? e.y - e.ny * 250 : cz;
       if (project.uppers && !tallSplash(p)) box(lx ? hw : 500, 50, lx ? 500 : hw, hoodMat, wx, upperBottom(project) - 25, wz);
