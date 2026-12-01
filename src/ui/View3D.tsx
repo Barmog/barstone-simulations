@@ -10,6 +10,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { useStore } from '../store';
 import { Built, buildKitchen, disposeGroup } from './scene';
 import { hideWalls } from './render';
+import { DAY, addLook } from './look';
 import { Icon } from './icons';
 import { useMobile, useStone } from './util';
 import { stoneFinish } from '../data/lucente';
@@ -52,7 +53,7 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
     // הצללה במגעים ובפינות (GTAO): מתחת לארונות, בין משטח לחיפוי, ליד הכיור. בטלפון — בלי, לטובת מהירות.
     const ao = !still && !matchMedia('(max-width: 820px)').matches, composer = ao ? new EffectComposer(renderer) : null;
     let gtao: GTAOPass | null = null;
-    if (composer) { composer.addPass(new RenderPass(scene, camera)); gtao = new GTAOPass(scene, camera, 600, 400); gtao.blendIntensity = 0.85; gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.4, thickness: 1, scale: 1 }); composer.addPass(gtao); composer.addPass(new OutputPass()); }
+    if (composer) { composer.addPass(new RenderPass(scene, camera)); gtao = new GTAOPass(scene, camera, 600, 400); gtao.blendIntensity = 0.85; gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.4, thickness: 1, scale: 1 }); composer.addPass(gtao); composer.addPass(new OutputPass()); addLook(composer); }
     const draw = () => { const bl = api.current?.built; if (bl) hideWalls(bl, camera); return composer ? composer.render() : renderer.render(scene, camera); }; // קיר (והארונות שעליו) שבין המצלמה למטבח מוסתר
     const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = 0.09; controls.maxPolarAngle = Math.PI / 2 - 0.03; controls.minDistance = 0.8; controls.maxDistance = 18;
     let dirty = true, raf = 0, group: THREE.Group | null = null, first = true;
@@ -77,9 +78,9 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
         points.forEach((l) => scene.remove(l)); points = [];
         for (const pos of b.lamps.slice(0, 8)) { const l = new THREE.PointLight(color, evening ? 2.6 : 0.5, 4.5, 1.6); l.position.copy(pos); scene.add(l); points.push(l); }
         if (evening) { const c = new THREE.PointLight(color, 5, 9, 1.3); c.position.set(b.center.x, 2.35, b.center.z + 0.4); scene.add(c); points.push(c); }
-        sun.intensity = evening ? 0.12 : 2.1; hemi.intensity = evening ? 0.1 : 0.5; scene.environmentIntensity = evening ? 0.16 : 0.55; renderer.toneMappingExposure = evening ? 1.15 : 0.92;
-        (scene.background as THREE.Color).set(evening ? 0x24211e : 0xece6dc);
-        sun.position.set(b.center.x - 3.2, 6.5, b.center.z + 4.2); sun.target.position.copy(b.center);
+        sun.intensity = evening ? 0.12 : DAY.sun; hemi.intensity = evening ? 0.1 : DAY.hemi; scene.environmentIntensity = evening ? 0.16 : DAY.env; renderer.toneMappingExposure = evening ? 1.15 : DAY.exposure;
+        (scene.background as THREE.Color).set(evening ? 0x24211e : DAY.bg);
+        sun.position.set(b.center.x + DAY.sunPos[0], DAY.sunPos[1], b.center.z + DAY.sunPos[2]); sun.target.position.copy(b.center);
         const r = b.radius + 1.6, sc = sun.shadow.camera; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.5; sc.far = 22; sc.updateProjectionMatrix();
         if (first) { place('persp', b); first = false; } dirty = true;
       },
