@@ -17,7 +17,7 @@ import { ViewName, renderViews } from './render';
 import { COLORS, edgeDetailSvg, edgeProfileSvg, slabImages } from './drawings';
 import { DimPlan } from './DimPlan';
 import { pagesToPdf } from './pdf';
-import { ShareModal, useShares } from './Share';
+import { ShareModal, syncOdooSim, useShares } from './Share';
 import { FINISH_HE, stoneFinish } from '../data/lucente';
 
 const NOTES = [
@@ -67,6 +67,9 @@ export function Doc({ id }: { id: string }) {
     if (order.fb_sent_at && order.fb_sent_at >= signed.signed_at) return;
     autoSent.current = true; exportPdf(true);
   }, [signed?.signed_at, shots.hero, slabs.length, order?.fb_sent_at]);
+
+  // מצב ההדמיה (נשלח / נחתם / אושר לייצור) נרשם על ההזמנה ב-Odoo
+  useEffect(() => { void syncOdooSim(order, project); }, [order?.id, order?.approval?.at, order?.approval?.hash, signed?.signed_at, !!project]);
 
   if (missing) return <div className="login"><div className="box glass"><h1>ההזמנה לא נמצאה</h1><button className="btn primary" onClick={() => go('/')}>חזרה</button></div></div>;
   if (!order || !project) return <div className="login"><div className="spin dark" /></div>;

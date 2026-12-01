@@ -37,7 +37,7 @@ Deno.serve(async (req) => {
     const { data: share } = await db.from("order_shares").select("*").eq("token", token).maybeSingle();
     if (!share) return json({ error: "הקישור לא נמצא. בקשו מהנציג קישור חדש." }, 404);
     if (!share.signed_at && new Date(share.expires_at) < new Date()) return json({ error: "תוקף הקישור פג. בקשו מהנציג קישור חדש." }, 410);
-    const { data: order } = await db.from("orders").select("id,title,order_no,status,project,customer_id,updated_at").eq("id", share.order_id).maybeSingle();
+    const { data: order } = await db.from("orders").select("id,title,order_no,status,project,customer_id,updated_at,odoo_id").eq("id", share.order_id).maybeSingle();
     if (!order) return json({ error: "ההזמנה לא נמצאה." }, 404);
 
     if (body.mode === "get") {
@@ -68,6 +68,17 @@ Deno.serve(async (req) => {
       const project = changed ? { ...order.project, manual } : order.project;
       const { error: e2 } = await db.from("orders").update({ status: "approved", project }).eq("id", order.id);
       if (e2) throw e2;
+      // ההזמנה ב-Odoo מתעדכנת מיד ("הלקוח אישר"), כדי שאיציק והצוות יראו את זה בלי לחכות. תקלה כאן לא מבטלת את החתימה.
+      if (order.odoo_id) {
+        try {
+          const { data: cfg } = await db.from("odoo_config").select("url,db,api_key").eq("id", 1).maybeSingle();
+          if (cfg?.url && cfg.api_key) {
+            const host = new URL(/^https?:\/\//i.test(cfg.url) ? cfg.url : `https://${cfg.url}`).host;
+            await fetch(`https://${host}/json/2/sale.order/write`, { method: "POST", redirect: "error", signal: AbortSignal.timeout(8000), headers: { "Content-Type": "application/json", Authorization: `bearer ${cfg.api_key}`, ...(cfg.db ? { "X-Odoo-Database": cfg.db } : {}) },
+              body: JSON.stringify({ ids: [Number(order.odoo_id)], vals: { barstone_sim_status: "signed", barstone_sim_updated: now.slice(0, 19).replace("T", " ") } }) });
+          }
+        } catch (e) { console.error("odoo sim status", e); }
+      }
       return json({ ok: true, signed_at: now });
     }
     return json({ error: "פעולה לא מוכרת." }, 400);

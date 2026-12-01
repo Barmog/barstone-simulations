@@ -41,5 +41,6 @@ export const odoo = {
   lines: (id: number) => call<OdooLines>({ mode: 'lines', id }),
   setMeters: (id: number, lineId: number, qty: number) => call<{ ok: boolean; before: number; qty: number; total: number }>({ mode: 'setMeters', id, lineId, qty }),
   note: (id: number, text: string) => call<{ ok: boolean }>({ mode: 'note', id, text }),
+  simState: (id: number, status: string, link: string, meters: number) => call<{ ok: boolean }>({ mode: 'simState', id, status, link, meters }),
   attach: (id: number, filename: string, data: string, note: string, plan = false) => call<{ ok: boolean; posted: boolean; plan: boolean }>({ mode: 'attach', id, filename, data, note, plan }),
 };
