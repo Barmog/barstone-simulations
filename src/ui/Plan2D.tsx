@@ -11,9 +11,17 @@ type Drag =
   | { kind: 'pan'; sx: number; sy: number; v: View }
   | { kind: 'piece'; id: string; mx: number; my: number; ox: number; oy: number; moved: boolean }
   | { kind: 'cut'; id: string; mx: number; my: number; ox: number; oy: number }
+  | { kind: 'win'; id: string; mx: number; my: number; ox: number; oy: number }
+  | { kind: 'vh'; id: string; mx: number; my: number; oh: number }
   | { kind: 'resize'; id: string; side: Side; mx: number; my: number; o: Piece }
   | { kind: 'joint'; id: string; n: number; all: number[]; mx: number; my: number };
 interface Dim { x1: number; y1: number; x2: number; y2: number; value: number; off: number; set?: (mm: number) => void }
+
+/** חיפוי פרוס במבט על: נקודת ההתחלה על צלע המשטח, כיוון האורך (d) וכיוון הפריסה החוצה (n). מקומי: x לאורך, y מלמעלה למטה (y = h בקו המשטח). */
+function unfold(host: Piece, q: Piece) {
+  const e = hostEdge(host, q.side!), ox = e.x + e.dx * (q.off || 0), oy = e.y + e.dy * (q.off || 0);
+  return { ...e, ox, oy, matrix: `matrix(${e.dx},${e.dy},${-e.nx},${-e.ny},${ox + e.nx * q.h},${oy + e.ny * q.h})`, at: (lx: number, ly: number) => ({ x: ox + e.dx * lx + e.nx * (q.h - ly), y: oy + e.dy * lx + e.ny * (q.h - ly) }) };
+}
 
 const path = (p: Piece) => (p.outline ? `M${p.outline.map((q) => `${q.x},${q.y}`).join('L')}Z` : `M0,0H${p.w}V${p.h}H0Z`);
 
@@ -39,11 +47,13 @@ export function Plan2D() {
     ro.observe(el); return () => ro.disconnect();
   }, []);
   const fit = () => {
-    const b = bounds(project), pad = 520, ar = size.w / size.h;
+    let b = bounds(project); const pad = 520, ar = size.w / size.h;
+    // החיפוי פרוס החוצה מהמשטח: מרחיבים את התחום כדי שייכנס למסך
+    for (const q of project.pieces) { const host = q.kind === 'splash' && q.host && q.side ? project.pieces.find((x) => x.id === q.host) : undefined; if (!host) continue; const u = unfold(host, q), a = u.at(0, 0), c = u.at(q.w, q.h), x0 = Math.min(b.x, a.x, c.x), y0 = Math.min(b.y, a.y, c.y), x1 = Math.max(b.x + b.w, a.x, c.x), y1 = Math.max(b.y + b.h, a.y, c.y); b = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; }
     let w = b.w + 2 * pad, h = b.h + 2 * pad; if (w / h < ar) w = h * ar; else h = w / ar;
     setView({ x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - h / 2, w });
   };
-  useEffect(() => { if (size.w > 50) fit(); }, [size.w, size.h, project.pieces.length === 0]);
+  useEffect(() => { if (size.w > 50) fit(); }, [size.w, size.h, project.pieces.length === 0, project.pieces.some((q) => q.kind === 'splash')]);
 
   const v = view || { x: -500, y: -500, w: 5000 }, k = v.w / size.w, vh = k * size.h;
   const flat = project.pieces.filter((p) => !isVertical(p)), byId = useMemo(() => new Map(project.pieces.map((p) => [p.id, p])), [project.pieces]);
@@ -83,6 +93,13 @@ export function Plan2D() {
       const lo = (d.n ? d.all[d.n - 1] : 0) + 30, hi = (d.n < d.all.length - 1 ? d.all[d.n + 1] : len) - 30;
       const at = Math.max(lo, Math.min(hi, snap(at0 + (lx ? dx : dy), mids, 25)));
       patchPiece(d.id, { jointAt: d.all.map((x, i) => (i === d.n ? at : x)) }, `jt-${d.id}-${d.n}`);
+    } else if (d.kind === 'win') {
+      // חלון בחיפוי הפרוס: לאורך הקיר ובגובה
+      const c = project.cutouts.find((q) => q.id === d.id)!, sp = byId.get(c.pieceId)!, host = byId.get(sp.host!)!, e = hostEdge(host, sp.side!);
+      patchCutout(d.id, { x: Math.max(0, Math.min(sp.w - c.w, snap(d.ox + dx * e.dx + dy * e.dy, [(sp.w - c.w) / 2], 10))), y: Math.max(0, Math.min(sp.h - c.h, Math.round((d.oy - dx * e.nx - dy * e.ny) / 10) * 10)) }, `mw-${d.id}`);
+    } else if (d.kind === 'vh') {
+      const sp = byId.get(d.id)!, host = byId.get(sp.host!)!, e = hostEdge(host, sp.side!), h = Math.max(50, Math.min(project.slabH - 2 * project.margin, Math.round((d.oh + dx * e.nx + dy * e.ny) / 10) * 10)), dh = h - sp.h;
+      if (dh) apply((pr) => ({ ...pr, pieces: pr.pieces.map((q) => (q.id === sp.id ? { ...q, h } : q)), cutouts: pr.cutouts.map((c) => (c.pieceId === sp.id ? { ...c, y: Math.max(0, c.y + dh) } : c)) }), `vh-${sp.id}`);
     } else if (d.kind === 'cut') {
       const c = project.cutouts.find((q) => q.id === d.id)!, host = byId.get(c.pieceId)!;
       const cx = (host.w - c.w) / 2, cy = (host.h - c.h) / 2;
@@ -129,9 +146,22 @@ export function Plan2D() {
     dims.push({ x1: p.x, y1: p.y, x2: p.x + p.w, y2: p.y, value: p.w, off: -1, set: (mm) => apply((pr) => resized(pr, p.id, { w: Math.max(100, mm) })) });
     dims.push({ x1: p.x, y1: p.y, x2: p.x, y2: p.y + p.h, value: p.h, off: -1, set: (mm) => apply((pr) => resized(pr, p.id, { h: Math.max(100, mm) })) });
   }
+  const selSplash = selPiece?.kind === 'splash' && selPiece.host ? selPiece : undefined, splashHost = selSplash && byId.get(selSplash.host!);
+  if (selSplash && splashHost) {
+    const q = selSplash, u = unfold(splashHost, q), a = u.at(0, 0), b = u.at(q.w, 0), c = u.at(0, q.h), maxH = project.slabH - 2 * project.margin;
+    // קו אורך מעבר לקצה החיצוני, וקו גובה בצד ההתחלה
+    dims.push({ x1: a.x + u.nx * 34 * k, y1: a.y + u.ny * 34 * k, x2: b.x + u.nx * 34 * k, y2: b.y + u.ny * 34 * k, value: q.w, off: 0, set: (mm) => patchPiece(q.id, { w: Math.max(100, mm) }) });
+    dims.push({ x1: a.x - u.dx * 34 * k, y1: a.y - u.dy * 34 * k, x2: c.x - u.dx * 34 * k, y2: c.y - u.dy * 34 * k, value: q.h, off: 0, set: (mm) => { const h = Math.max(50, Math.min(maxH, mm)), dh = h - q.h; apply((pr) => ({ ...pr, pieces: pr.pieces.map((x) => (x.id === q.id ? { ...x, h } : x)), cutouts: pr.cutouts.map((w) => (w.pieceId === q.id ? { ...w, y: Math.max(0, w.y + dh) } : w)) })); } });
+  }
   if (selCut) {
     const c = selCut, h = byId.get(c.pieceId);
-    if (h) {
+    if (h && isVertical(h) && h.host && h.side && byId.get(h.host)) {
+      const u = unfold(byId.get(h.host)!, h), my = c.y + c.h / 2, mx = c.x + c.w / 2, L = (x1: number, y1: number, x2: number, y2: number) => { const p = u.at(x1, y1), q = u.at(x2, y2); return { x1: p.x, y1: p.y, x2: q.x, y2: q.y }; }, cl = (val: number, max: number) => Math.max(0, Math.min(max, val));
+      dims.push({ ...L(0, my, c.x, my), value: c.x, off: 0, set: (mm) => patchCutout(c.id, { x: cl(mm, h.w - c.w) }) });
+      dims.push({ ...L(c.x + c.w, my, h.w, my), value: h.w - c.x - c.w, off: 0, set: (mm) => patchCutout(c.id, { x: cl(h.w - c.w - mm, h.w - c.w) }) });
+      dims.push({ ...L(mx, c.y + c.h, mx, h.h), value: h.h - c.y - c.h, off: 0, set: (mm) => patchCutout(c.id, { y: cl(h.h - c.h - mm, h.h - c.h) }) });
+      dims.push({ ...L(c.x, c.y, c.x + c.w, c.y), value: c.w, off: 0, set: (mm) => patchCutout(c.id, { w: Math.max(100, Math.min(h.w - c.x, mm)) }) });
+    } else if (h) {
       const X = h.x + c.x, Y = h.y + c.y, my = Y + c.h / 2, mx = X + c.w / 2, cl = (val: number, max: number) => Math.max(0, Math.min(max, val));
       dims.push({ x1: h.x, y1: my, x2: X, y2: my, value: c.x, off: 0, set: (mm) => patchCutout(c.id, { x: cl(mm, h.w - c.w) }) });
       dims.push({ x1: X + c.w, y1: my, x2: h.x + h.w, y2: my, value: h.w - c.x - c.w, off: 0, set: (mm) => patchCutout(c.id, { x: cl(h.w - c.w - mm, h.w - c.w) }) });
@@ -201,13 +231,41 @@ export function Plan2D() {
         {project.apronH > 0 && flat.filter((p) => p.chamfers?.length && p.outline && p.aprons.length).map((p) => <path key={`${p.id}-edge`} d={`M${p.outline!.map((q) => `${p.x + q.x},${p.y + q.y}`).join('L')}Z`} fill="none" stroke="var(--edge)" strokeWidth={3 * k} strokeLinejoin="round" pointerEvents="none" />)}
         {project.apronH > 0 && flat.filter((p) => !p.chamfers?.length).flatMap((p) => p.aprons.map((s) => { const l = sideLine(p, s, 2.2 * k); return <line key={`${p.id}-${s}`} {...l} stroke="var(--edge)" strokeWidth={3 * k} strokeLinecap="round" pointerEvents="none" />; }))}
 
-        {/* חיפוי ומפל: פס לאורך הצלע */}
+        {/* חיפוי: פרוס החוצה מהמשטח במידות האמיתיות, עם הגיד מהלוח והחלונות. מפל: פס לאורך הצלע */}
         {project.pieces.filter(isVertical).map((q) => {
           const host = q.host ? byId.get(q.host) : undefined; if (!host || !q.side) return null;
-          const e = hostEdge(host, q.side), t = q.kind === 'splash' ? 46 : 34, on = sel?.type === 'piece' && sel.id === q.id, len = Math.min(q.w, e.len);
+          const on = sel?.type === 'piece' && sel.id === q.id;
+          if (q.kind === 'splash') {
+            const u = unfold(host, q), pls = placements(q.id), wins = project.cutouts.filter((c) => c.pieceId === q.id && c.kind === 'window').sort((x, y) => x.x - y.x);
+            // התווית במרווח הרחב ביותר שאין בו חלון
+            const xs = [0, ...wins.flatMap((c) => [c.x, c.x + c.w]), q.w]; let g0 = 0, g1 = q.w; if (wins.length) { g1 = 0; for (let i = 0; i < xs.length; i += 2) if (xs[i + 1] - xs[i] > g1 - g0) { g0 = xs[i]; g1 = xs[i + 1]; } }
+            const mid = u.at((g0 + g1) / 2, q.h / 2), idx = project.pieces.indexOf(q), big = Math.min(q.w, q.h) > 44 * k;
+            return <g key={q.id}>
+              <g transform={u.matrix} onPointerDown={(ev) => { ev.stopPropagation(); select({ type: 'piece', id: q.id }); }} style={{ cursor: 'pointer' }}>
+                <clipPath id={`v-${q.id}`}><rect width={q.w} height={q.h} /></clipPath>
+                <rect width={q.w} height={q.h} fill="#e9e4da" />
+                <g clipPath={`url(#v-${q.id})`}>{pls.map((pl) => <image key={pl.seg} href={stone.url} width={project.slabW} height={project.slabH} preserveAspectRatio="none" transform={slabToLocalMatrix(q, pl) + (project.bookmatch === 'yes' && pl.slab % 2 ? ` translate(${project.slabW},0) scale(-1,1)` : '')} />)}</g>
+                <rect width={q.w} height={q.h} fill="rgba(255,255,255,.18)" stroke={on ? 'var(--sand)' : 'rgba(27,26,24,.55)'} strokeWidth={(on ? 2.6 : 1.1) * k} />
+                {on && <rect width={q.w} height={q.h} fill="none" stroke="var(--sand)" strokeOpacity=".28" strokeWidth={9 * k} pointerEvents="none" />}
+                {/* קו הקיפול: כאן החיפוי פוגש את המשטח */}
+                <line x1={0} y1={q.h} x2={q.w} y2={q.h} stroke="var(--ok, #2E7D4F)" strokeWidth={2 * k} strokeDasharray={`${6 * k} ${4 * k}`} pointerEvents="none" />
+                {project.cutouts.filter((c) => c.pieceId === q.id && c.kind === 'window').map((c) => { const won = sel?.type === 'cutout' && sel.id === c.id; return <g key={c.id} style={{ cursor: 'move' }} onPointerDown={(ev) => { select({ type: 'cutout', id: c.id }); const m = toMm(ev); down(ev, { kind: 'win', id: c.id, mx: m.x, my: m.y, ox: c.x, oy: c.y }); }}>
+                  <rect x={c.x} y={c.y} width={c.w} height={c.h} fill="#dfeaf2" stroke={won ? 'var(--sand)' : 'rgba(27,26,24,.7)'} strokeWidth={(won ? 2.4 : 1.2) * k} />
+                  <line x1={c.x + c.w / 2} y1={c.y} x2={c.x + c.w / 2} y2={c.y + c.h} stroke="rgba(27,26,24,.45)" strokeWidth={k} /><line x1={c.x} y1={c.y + c.h / 2} x2={c.x + c.w} y2={c.y + c.h / 2} stroke="rgba(27,26,24,.45)" strokeWidth={k} />
+                </g>; })}
+              </g>
+              {big && <g pointerEvents="none" textAnchor="middle" style={{ direction: 'ltr' }}>
+                <rect x={mid.x - 12 * k} y={mid.y - 22 * k} width={24 * k} height={19 * k} rx={6 * k} fill="var(--ink)" />
+                <text x={mid.x} y={mid.y - 8.5 * k} fontSize={11 * k} fontWeight="600" fill="#fff" fontFamily="var(--mono)">{letter(idx)}</text>
+                <text x={mid.x} y={mid.y + 13 * k} fontSize={fs} fontWeight="500" fill="var(--ink)" fontFamily="var(--mono)" stroke="rgba(255,255,255,.85)" strokeWidth={3.5 * k} paintOrder="stroke">{cm(q.w)}×{cm(q.h)}</text>
+              </g>}
+              {on && (() => { const hp = u.at(q.w / 2, 0), a = 22 * k, b2 = 7 * k, hz = u.dx === 1; return <rect x={hp.x - (hz ? a : b2) / 2} y={hp.y - (hz ? b2 : a) / 2} width={hz ? a : b2} height={hz ? b2 : a} rx={3.5 * k} fill="#fff" stroke="var(--ink)" strokeWidth={1.4 * k} style={{ cursor: hz ? 'ns-resize' : 'ew-resize' }} onPointerDown={(ev) => { const m = toMm(ev); down(ev, { kind: 'vh', id: q.id, mx: m.x, my: m.y, oh: q.h }); }} />; })()}
+            </g>;
+          }
+          const e = hostEdge(host, q.side), t = 34, len = Math.min(q.w, e.len);
           const x = e.nx < 0 ? e.x - t : e.x, y = e.ny < 0 ? e.y - t : e.y;
           return <g key={q.id} onPointerDown={(ev) => { ev.stopPropagation(); select({ type: 'piece', id: q.id }); }} style={{ cursor: 'pointer' }}>
-            <rect x={x} y={y} width={e.dx ? len : t} height={e.dy ? len : t} fill={q.kind === 'splash' ? '#c8b592' : '#9c8a69'} stroke={on ? 'var(--sand)' : 'rgba(27,26,24,.5)'} strokeWidth={(on ? 2.6 : 1) * k} rx={2 * k} />
+            <rect x={x} y={y} width={e.dx ? len : t} height={e.dy ? len : t} fill="#9c8a69" stroke={on ? 'var(--sand)' : 'rgba(27,26,24,.5)'} strokeWidth={(on ? 2.6 : 1) * k} rx={2 * k} />
             {on && <rect x={x} y={y} width={e.dx ? len : t} height={e.dy ? len : t} fill="none" stroke="var(--sand)" strokeOpacity=".3" strokeWidth={9 * k} />}
           </g>;
         })}
@@ -230,7 +288,7 @@ export function Plan2D() {
       </svg>
       {edit && <input className="plan-edit" autoFocus style={{ left: edit.px, top: edit.py }} defaultValue={edit.text} onFocus={(e) => e.target.select()} onBlur={() => setEdit(null)}
         onKeyDown={(e) => { if (e.key === 'Enter') { const mm = parseCm(e.currentTarget.value); if (mm != null) edit.set(mm); setEdit(null); } if (e.key === 'Escape') setEdit(null); e.stopPropagation(); }} />}
-      <span className="hint">גררו חלקים ופתחים · לחצו על מידה כדי להקליד · גלגלת לזום · המידות בס"מ</span>
+      <span className="hint">גררו חלקים, פתחים וחלונות · לחצו על מידה כדי להקליד · גלגלת לזום · המידות בס"מ</span>
       {!flat.length && <div className="empty" style={{ position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', pointerEvents: 'none' }}><h2>אין עדיין חלקים</h2><p>הוסיפו משטח מהפאנל בצד</p></div>}
     </div>
   );

@@ -38,7 +38,7 @@ export function Doc({ id }: { id: string }) {
   const { shots: jshots } = useJointShots(project, nest, stone.url, project ? stoneFinish(project, stone.en) : 'polished');
   const [mode, setMode] = useState<'customer' | 'prod'>(() => (/[?&]prod\b/.test(location.hash) ? 'prod' : 'customer')), [me, setMe] = useState(() => { try { return localStorage.getItem('bs.approver') || ''; } catch { return ''; } });
   useEffect(() => { if (!me) sb?.auth.getUser().then(({ data }) => setMe((m) => m || data.user?.email?.split('@')[0] || '')); }, []);
-  const [internal, setInternal] = useState(false), [busy, setBusy] = useState<'' | 'pdf' | 'fb' | 'odoo' | 'approve'>(''), [pro, setPro] = useState<number | null>(null);
+  const [internal, setInternal] = useState(false), [busy, setBusy] = useState<'' | 'pdf' | 'fb' | 'odoo' | 'approve'>('');
   const book = useRef<HTMLDivElement>(null), [share, setShare] = useState(false), { signed, reload: reloadShares } = useShares(id);
   const key = project ? JSON.stringify([project, stone.url]) : '';
   useEffect(() => {
@@ -104,17 +104,6 @@ export function Doc({ id }: { id: string }) {
   ); };
   const Shot = ({ v, label }: { v: ViewName; label: string }) => <figure className="shot">{shots[v] ? <img src={shots[v]} alt={label} /> : <div className="ph"><span className="spin dark" /></div>}<figcaption>{label}</figcaption></figure>;
 
-  // שדרוג תמונת השער לצילום פוטו־ריאליסטי (אור פיזיקלי) — דקה-שתיים על המחשב
-  async function proCover() {
-    if (!project) return; setPro(0);
-    try {
-      const { photoRender } = await import('./photo');
-      const img = await photoRender({ project, nest, stoneUrl: stone.url, finish: stoneFinish(project, stone.en), view: 'hero', W: 2200, H: 1400, samples: 160, onProgress: (p) => setPro(p) });
-      setShots((s) => ({ ...s, hero: img }));
-    } catch (e) { setToast(`הצילום נכשל: ${(e as Error).message}`); }
-    setPro(null);
-  }
-
   async function approve(by: string, note: string) {
     if (!order || !project) return; setBusy('approve');
     try {
@@ -158,7 +147,6 @@ export function Doc({ id }: { id: string }) {
         <div className="doctabs"><button className={!prod ? 'on' : ''} onClick={() => setMode('customer')}>מסמך ללקוח</button><button className={prod ? 'on' : ''} onClick={() => setMode('prod')}>טופס ייצור{approved ? ' ✓' : ''}</button></div><span className="sp" />
         {!prod && <button className="btn" onClick={() => setShare(true)}>{signed ? '✓ אושר בחתימה' : 'שליחה ללקוח לאישור'}</button>}
         {!prod && <label className="row mute" style={{ fontSize: 13 }}><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />כולל מטר רץ (פנימי)</label>}
-        {!prod && <button className="btn hide-m" disabled={!ready || pro !== null} onClick={proCover} title="מחשב את תמונת השער באור פיזיקלי אמיתי">{pro !== null ? <><span className="spin dark" /><span>צילום {Math.round(pro * 100)}%</span></> : <span>צילום מקצועי לשער</span>}</button>}
         {order.odoo_id && <button className="btn" disabled={!ready || !!busy || (prod && !approved)} onClick={() => exportPdf('odoo')}>{busy === 'odoo' ? <span className="spin dark" /> : <Icon.send />}<span>{order.odoo_sent_at ? 'שליחה שוב ל-Odoo' : 'צירוף להזמנה ב-Odoo'}</span></button>}
         {order.fb_id && order.fb_object && <button className="btn" disabled={!ready || !!busy || (prod && !approved)} onClick={() => exportPdf(true)}>{busy === 'fb' ? <span className="spin dark" /> : <Icon.send />}<span>{order.fb_sent_at ? 'שליחה שוב לפיירברי' : 'צירוף לפיירברי'}</span></button>}
         <button className="btn primary" disabled={!ready || !!busy || (prod && !approved)} title={prod && !approved ? 'הטופס יוצא רק אחרי אישור' : undefined} onClick={() => exportPdf(false)}>{busy === 'pdf' ? <span className="spin" /> : <Icon.download />}<span>{ready ? 'הורדת PDF' : 'מכין הדמיות…'}</span></button>

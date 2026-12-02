@@ -44,6 +44,19 @@ export function Home({ customerId, admin, email }: { customerId?: string; admin:
   const load = () => Promise.all([repo.customers(), repo.orders()]).then(([c, o]) => { setCustomers(c); setOrders(o); }).catch((e) => { setCustomers([]); setToast(e.message); });
   useEffect(() => { load(); }, []);
 
+  // מטבח תרגול: לקוח "תרגול" והזמנה אחת קבועה. כל פתיחה מאפסת אותה למטבח נקי ומתחילה את המדריך, כך שלא נוגעים בהזמנה אמיתית.
+  async function practice() {
+    try {
+      if (useStore.getState().order) await useStore.getState().close();
+      const cs = customers || (await repo.customers()), c = cs.find((x) => x.name === 'תרגול') || (await repo.saveCustomer({ name: 'תרגול' }));
+      const project = fromTemplate('l', 'מטבח תרגול'), old = (await repo.orders()).find((o) => o.customer_id === c.id && o.title === 'מטבח תרגול');
+      if (old) await repo.updateOrder(old.id, { project, status: 'draft' as never });
+      const id = old ? old.id : (await repo.createOrder({ customer_id: c.id, title: 'מטבח תרגול', project })).id;
+      try { sessionStorage.setItem('bs.tour.go', id); } catch { /* */ }
+      go(`/o/${id}`);
+    } catch (e) { setToast((e as Error).message); }
+  }
+
   // פתיחה מהזמנה ב-Odoo: הזמנה שכבר קיימת אצלנו נפתחת; אחרת הלקוח נוצר או מזוהה, ונפתחת הזמנה חדשה מקושרת
   async function openOdoo(o: OdooOrder, list: OrderRow[], cs: Customer[]) {
     const exist = list.find((x) => x.odoo_id === o.id); if (exist) { go(`/o/${exist.id}`); return; }
@@ -127,6 +140,7 @@ export function Home({ customerId, admin, email }: { customerId?: string; admin:
               <div><h1>מה עושים היום?</h1><p className="mute">שלב ראשון: לקוח חדש, או ממשיכים הזמנה קיימת.</p></div>
               <div className="starts">
                 <button className="start dark" onClick={() => setEditing({ name: '' })}><Icon.plus /><b>לקוח חדש</b><small>פרטי לקוח › מידות (תבנית, DXF או צילום) › אבן › עיצוב › מסמך</small></button>
+                <button className="start" onClick={practice}><Icon.spark /><b>מטבח תרגול</b><small>מדריך של עשר משימות על מטבח לדוגמה. לא נוגע בהזמנות אמיתיות</small></button>
                 <button className="start" onClick={() => document.getElementById('csearch')?.focus()}><Icon.search /><b>לקוח או הזמנה קיימת</b><small>מחפשים לקוח ברשימה, או בוחרים מההזמנות האחרונות למטה</small></button>
               </div>
               {!!list.length && <span className="cap">הזמנות אחרונות</span>}

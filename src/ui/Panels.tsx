@@ -166,7 +166,7 @@ export function LeftPanel() {
     </section>
     <section>
       <span className="cap">האם הדגם בוק־מאץ׳? <b style={{ color: '#B4541F' }}>{bmAnswered(project) ? '' : '· חובה לענות כדי להמשיך'}</b></span>
-      <div className="seg" style={bmAnswered(project) ? undefined : { boxShadow: '0 0 0 2px #E8761C', borderRadius: 14 }}>{([['yes', 'כן, בוק־מאץ׳'], ['no', 'לא']] as const).map(([k, v]) => <button key={k} className={project.bookmatch === k ? 'on' : ''} onClick={() => set({ bookmatch: k, manual: undefined })}>{v}</button>)}</div>
+      <div className="seg" data-tour="bm" style={bmAnswered(project) ? undefined : { boxShadow: '0 0 0 2px #E8761C', borderRadius: 14 }}>{([['yes', 'כן, בוק־מאץ׳'], ['no', 'לא']] as const).map(([k, v]) => <button key={k} className={project.bookmatch === k ? 'on' : ''} onClick={() => set({ bookmatch: k, manual: undefined })}>{v}</button>)}</div>
       <div className="mute" style={{ fontSize: 12.5 }}>{project.bookmatch === 'yes' ? 'הלוחות מגיעים בזוגות מראה (A / B). החלקים מסודרים כך שהגיד נפתח כמו ספר על כל חיבור — התאמה מושלמת, גם אם זה דורש לוח נוסף.' : project.bookmatch === 'no' ? 'כל לוח עומד בפני עצמו. חלקים שמתחברים נחתכים ברצף מאותו לוח, כדי שהגיד ימשיך ביניהם.' : 'התשובה קובעת איך מסדרים את החלקים על הלוחות, ולכן שואלים אותה ראשונה.'}</div>
       {(() => { const x = bookmatchCost(project, nest); return x > 0 ? <small className="mute" style={{ fontSize: 12, color: '#B4541F' }}>⚠ ההתאמה מוסיפה {x === 1 ? 'לוח אחד' : `${x} לוחות`} ({nest?.metrics.slabs} במקום {(nest?.metrics.slabs || 0) - x}).</small> : null; })()}
       <div className="note">{NOTE_VEINS}</div>
@@ -213,7 +213,7 @@ export function LeftPanel() {
       <div className="row"><span className="cap">ריצוף</span><span className="sp" /><span className="mute" style={{ fontSize: 12 }}>{FLOORS.find((f) => f.id === project.floor)?.name}</span></div>
       <div className="swatches">{FLOORS.map((f) => <button key={f.id} className={`sw ${project.floor === f.id ? 'on' : ''}`} title={f.name} onClick={() => set({ floor: f.id })}><i style={{ background: f.type === 'checker' ? `conic-gradient(${f.a} 25%, ${f.b} 0 50%, ${f.a} 0 75%, ${f.b} 0) 0 0/50% 50%` : f.type === 'plank' ? `repeating-linear-gradient(0deg, ${f.a} 0 7px, ${f.b} 7px 14px)` : f.type === 'tile' ? `linear-gradient(${f.line} 1px, transparent 1px) 0 0/50% 50%, linear-gradient(90deg, ${f.line} 1px, ${f.a} 1px) 0 0/50% 50%` : `radial-gradient(${f.b} 15%, ${f.a} 16%) 0 0/9px 9px` }} /><span>{f.name}</span></button>)}</div>
     </section>
-    <section>
+    <section data-tour="splash">
       <span className="cap">חיפוי קיר</span>
       <div className="chips">{([['none', 'בלי'], ['60', '60 ס"מ'], ['uppers', 'עד הארונות'], ['ceiling', 'עד התקרה']] as const).map(([k, v]) => <button key={k} className="chip" onClick={() => apply((p) => setSplash(p, k))}>{v}</button>)}</div>
       {project.pieces.some((q) => q.kind === 'splash') && <Num label="גובה החיפוי (חופשי)" value={project.pieces.find((q) => q.kind === 'splash')!.h} min={50} onChange={(v) => set({ pieces: project.pieces.map((q) => (q.kind === 'splash' ? { ...q, h: Math.min(v, project.slabH - 2 * project.margin) } : q)) })} />}
