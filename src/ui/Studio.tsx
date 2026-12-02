@@ -9,6 +9,7 @@ import { LeftPanel, RightPanel, STEPS } from './Panels';
 import { Plan2D } from './Plan2D';
 import { Slabs } from './Slabs';
 import { View3D } from './View3D';
+import { Tour, tourSeen } from './Tour';
 
 const SAVE_HE = { saved: 'נשמר', dirty: 'שומר…', saving: 'שומר…', error: 'השמירה נכשלה' };
 
@@ -30,8 +31,10 @@ export function Studio({ id }: { id: string }) {
   const step = useStore((s) => s.step), setStep = useStore((s) => s.setStep);
   const mobile = useMobile(), issues = useStore((s) => s.issues);
   const [mode, setMode] = useState<'split' | 'plan' | '3d' | 'slabs'>('split');
-  const [sheet, setSheet] = useState(false), [full, setFull] = useState(false), [share, setShare] = useState(false);
+  const [sheet, setSheet] = useState(false), [full, setFull] = useState(false), [share, setShare] = useState(false), [tour, setTour] = useState(false), [hello, setHello] = useState(() => !tourSeen());
   const stepsEl = useRef<HTMLElement>(null);
+  // הגענו מ"מטבח תרגול": המדריך נפתח לבד מהשלב הראשון
+  useEffect(() => { if (!order) return; try { if (sessionStorage.getItem('bs.tour.go') === order.id) { sessionStorage.removeItem('bs.tour.go'); setStep('stone'); setHello(false); setTour(true); } } catch { /* */ } }, [order?.id]);
   // כל שלב פותח את התצוגה שמתאימה לו; אפשר תמיד להחליף ידנית. בטלפון מוצגת תצוגה אחת בכל פעם.
   useEffect(() => {
     setMode(mobile ? (step === 'dims' ? 'plan' : step === 'check' ? 'slabs' : '3d') : step === 'design' ? '3d' : step === 'check' ? 'plan' : 'split');
@@ -75,11 +78,13 @@ export function Studio({ id }: { id: string }) {
         <span className={`savestate ${save}`}><span>{SAVE_HE[save]}</span></span>
         <span className="sp" />
         <div className="pill"><button title="ביטול (Ctrl+Z)" aria-label="ביטול" disabled={!canUndo} style={{ opacity: canUndo ? 1 : 0.35 }} onClick={undo}><Icon.undo /><span>ביטול</span></button><button title="חזרה (Ctrl+Shift+Z)" aria-label="חזרה" disabled={!canRedo} style={{ opacity: canRedo ? 1 : 0.35 }} onClick={redo}><Icon.redo /><span>חזרה</span></button></div>
-        <button className="btn sm" onClick={() => setShare(true)} title="קישור ללקוח: תלת־ממד, בחירת גיד ואישור בחתימה">שליחה ללקוח</button>
+        <button className="btn sm" data-tour="share" onClick={() => setShare(true)} title="קישור ללקוח: תלת־ממד, בחירת גיד ואישור בחתימה">שליחה ללקוח</button>
+        {!mobile && <button className={`btn sm ${hello ? 'tour-hello' : ''}`} onClick={() => { setHello(false); setTour(true); }} title="סיור מודרך: עשר משימות קצרות שמלמדות את כל המערכת">מדריך</button>}
         {!mobile && <div className="pill">{([['split', 'מפוצל'], ['plan', 'שרטוט'], ['3d', 'תלת־ממד']] as const).map(([k, v]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{v}</button>)}</div>}
       </header>
       {share && <ShareModal orderId={order.id} title={order.title} phone={customer?.phone} onClose={() => setShare(false)} />}
-      <nav className="steps" ref={stepsEl} aria-label="שלבי העבודה">{STEPS.map((x, n) => <button key={x.id} className={n === si ? 'on' : n < si ? 'done' : ''} onClick={() => setStep(x.id)}><i>{n < si ? '✓' : n + 1}</i>{x.name}</button>)}</nav>
+      {tour && <Tour onClose={() => setTour(false)} />}
+      <nav className="steps" ref={stepsEl} aria-label="שלבי העבודה">{STEPS.map((x, n) => <button key={x.id} className={n === si ? 'on' : n < si ? 'done' : ''} onClick={() => setStep(x.id)}><i>{n < si ? '✓' : n + 1}</i>{x.name}</button>)}<span className="steps-prog" style={{ width: `${((si + 1) / STEPS.length) * 100}%` }} /></nav>
       <div className={`work ${mobile && full ? 'full' : ''} ${sheet ? 'sheet' : ''}`}>
         <LeftPanel />
         <div className={`center ${mobile ? 'max' : ''}`}>{views}</div>
