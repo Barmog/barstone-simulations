@@ -137,11 +137,11 @@ export function Home({ customerId, admin, email }: { customerId?: string; admin:
             </div>
           ) : (
             <>
-              <div><h1>מה עושים היום?</h1><p className="mute">שלב ראשון: לקוח חדש, או ממשיכים הזמנה קיימת.</p></div>
+              <div><h1>מה עושים היום?</h1><p className="mute">שלב ראשון: לקוח חדש, הזמנה קיימת, או תרגול על מטבח לדוגמה.</p></div>
               <div className="starts">
                 <button className="start dark" onClick={() => setEditing({ name: '' })}><Icon.plus /><b>לקוח חדש</b><small>פרטי לקוח › מידות (תבנית, DXF או צילום) › אבן › עיצוב › מסמך</small></button>
-                <button className="start" onClick={practice}><Icon.spark /><b>מטבח תרגול</b><small>מדריך של עשר משימות על מטבח לדוגמה. לא נוגע בהזמנות אמיתיות</small></button>
                 <button className="start" onClick={() => document.getElementById('csearch')?.focus()}><Icon.search /><b>לקוח או הזמנה קיימת</b><small>מחפשים לקוח ברשימה, או בוחרים מההזמנות האחרונות למטה</small></button>
+                <button className="start practice" onClick={practice}><Icon.spark /><b>מטבח תרגול</b><small>מדריך קצר, משימה אחרי משימה, על מטבח לדוגמה. לא נוגע בהזמנות אמיתיות</small></button>
               </div>
               {!!list.length && <span className="cap">הזמנות אחרונות</span>}
             </>
