@@ -28,6 +28,8 @@ export interface Piece {
   side?: Side;
   /** חלק אנכי: היסט מתחילת הצלע (שלילי = ממשיך אחורה עד הפינה). */
   off?: number;
+  /** גובה הקנט בחלק הזה במ"מ, כשהוא שונה מהגובה של ההזמנה (למשל סינר 15 ס"מ באי). ריק = כמו בהזמנה. */
+  apronH?: number;
   /** צדדים עם קנט (פס אבן מודבק בגרונג, נחתך צמוד לחלק לשמירת רצף הגיד). */
   aprons: Side[];
   /** נעילת כיוון גיד: true = החלק לא מסתובב על הלוח. */
@@ -69,6 +71,11 @@ export interface Cutout {
   cabinet?: number;
   /** קערה אחת, כפול חצי-חצי, או כפול גדול + קטן. */
   bowls?: 'single' | 'even' | 'ls';
+  /** כיור כפול גדול + קטן: רוחב התא הגדול במ"מ, ובאיזה צד הוא כשעומדים מול הכיור. */
+  bigW?: number;
+  bigSide?: 'left' | 'right';
+  /** כיור בנוי בשיש טבעי: מלוטש (ברירת המחדל היא גרונג בלי ליטוש). */
+  polished?: boolean;
   /** כיור בנוי: מכסה ניקוז (ונטיל) מאותה אבן. */
   drainCover?: boolean;
 }
@@ -375,9 +382,53 @@ export function rotatePiece(pr: Project, id: string): Project {
 
 /** מפל שפוגש קנט בפינה: הקצה האנכי של המפל נסגר בפס עיבוי (גרונג 45°) ברוחב הקנט, כך שהמפל נראה בעובי הקנט.
  *  מחזיר את צלעות המשטח (הסמוכות למפל) שבהן יש פס כזה. */
+/** עובי המחיצה בין שני התאים בכיור כפול. */
+export const BOWL_DIV = 14;
+/** מידות התאים בכיור: רוחב כל תא לאורך הכיור, לפי הסדר משמאל לימין כשעומדים מול הכיור. */
+export function bowlWidths(c: Cutout): number[] {
+  const W = Math.max(c.w, c.h);
+  if (!c.bowls || c.bowls === 'single') return [W];
+  if (c.bowls === 'even') return [(W - BOWL_DIV) / 2, (W - BOWL_DIV) / 2];
+  const big = Math.max(100, Math.min(W - BOWL_DIV - 100, c.bigW ?? Math.round(W * 0.06) * 10)), small = W - BOWL_DIV - big;
+  return c.bigSide === 'right' ? [small, big] : [big, small];
+}
+/** מיקום המחיצה לאורך הכיור (0 עד 1), נמדד מתחילת הציר בתוכנית. "שמאל" הוא שמאל של מי שעומד מול הכיור:
+ *  במשטח צמוד לקיר ימני או אחורי זה תחילת הציר, ובמשטח צמוד לקיר שמאלי זה סופו. */
+export function bowlSplit(c: Cutout, host?: Piece | null): number | null {
+  if (!c.bowls || c.bowls === 'single') return null;
+  const W = Math.max(c.w, c.h), [first] = bowlWidths(c), f = (first + BOWL_DIV / 2) / W;
+  return c.w < c.h && host?.wall === 'left' ? 1 - f : f;
+}
+const CM = (mm: number) => +(mm / 10).toFixed(1);
+/** תיאור הכיור הבנוי כמו שהלקוח חותם עליו: סוג, מידה, ובכפול גם התאים והצד של הגדול. */
+export function builtSinkText(c: Cutout): string {
+  const W = Math.max(c.w, c.h), D = Math.min(c.w, c.h), b = bowlWidths(c), pol = c.polished ? ' · מלוטש' : '';
+  if (b.length === 1) return `כיור בנוי יחיד · רוחב ${CM(W)} ס"מ, עומק ${CM(D)} ס"מ${pol}`;
+  if (c.bowls === 'even') return `כיור בנוי כפול · שני תאים שווים של ${CM(b[0])} ס"מ · רוחב כולל ${CM(W)} ס"מ, עומק ${CM(D)} ס"מ${pol}`;
+  const big = Math.max(...b), small = Math.min(...b);
+  return `כיור בנוי כפול · תא גדול ${CM(big)} ס"מ מ${c.bigSide === 'right' ? 'ימין' : 'שמאל'}, תא קטן ${CM(small)} ס"מ · רוחב כולל ${CM(W)} ס"מ, עומק ${CM(D)} ס"מ${pol}`;
+}
+
+/** הפרטים שהלקוח מאשר במפורש בחתימה, אחד אחד: הקנט (גובה ואיפה) וכל כיור בנוי (סוג ומידה). */
+export function confirmItems(pr: Project): { id: string; title: string; text: string }[] {
+  const out = apronSummary(pr).map((a) => ({ id: `apron-${a.h}`, title: 'קנט (עיבוי)', text: `קנט בגובה ${a.h / 10} ס"מ · ${a.where.join(', ')}` }));
+  for (const c of pr.cutouts) if (c.kind === 'sink' && c.built) out.push({ id: `sink-${c.id}`, title: 'כיור בנוי מהשיש', text: builtSinkText(c) });
+  return out;
+}
+
+/** גובה הקנט של חלק: הגובה שנקבע לו, או הגובה של ההזמנה. */
+export const apronOf = (pr: Project, p?: Piece | null) => p?.apronH ?? pr.apronH;
+/** תיאור הקנט להזמנה כולה: גובה ואיפה (מה שהלקוח מאשר לפני המדידה). ריק כשאין קנט. */
+export function apronSummary(pr: Project): { h: number; where: string[] }[] {
+  const m = new Map<number, string[]>();
+  for (const q of pr.pieces) { const h = apronOf(pr, q); if (isVertical(q) || !q.aprons.length || h <= 0) continue; m.set(h, [...(m.get(h) || []), q.name]); }
+  return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([h, where]) => ({ h, where }));
+}
+export const apronText = (pr: Project) => apronSummary(pr).map((a) => `${a.h / 10} ס"מ (${a.where.join(', ')})`).join(' · ');
+
 export function fallReturns(pr: Project, w: Piece): Side[] {
   const h = w.host ? pr.pieces.find((q) => q.id === w.host) : undefined;
-  if (!h || w.kind !== 'waterfall' || !w.side || pr.apronH <= pr.thickness) return [];
+  if (!h || w.kind !== 'waterfall' || !w.side || apronOf(pr, h) <= pr.thickness) return [];
   const e = hostEdge(h, w.side), o0 = w.off || 0, adj: [Side, boolean][] = e.dx ? [['left', o0 < 1], ['right', o0 + w.w > e.len - 1]] : [['back', o0 < 1], ['front', o0 + w.w > e.len - 1]];
   const isFall = (sd: Side) => pr.pieces.some((x) => x.kind === 'waterfall' && x.host === h.id && x.side === sd);
   return adj.filter(([sd, atEnd]) => atEnd && h.aprons.includes(sd) && !isFall(sd)).map(([sd]) => sd);

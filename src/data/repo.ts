@@ -15,7 +15,7 @@ export const isDemoOnLive = DEMO && !!live;
 export const exitDemo = () => { try { sessionStorage.removeItem('bs.demo'); } catch { /* */ } location.href = location.pathname; };
 
 export interface Customer { id: string; name: string; phone?: string | null; email?: string | null; address?: string | null; notes?: string | null; fb_id?: string | null; odoo_id?: number | null; created_at: string; updated_at: string }
-export interface Share { token: string; order_id: string; created_at: string; expires_at: string; viewed_at?: string | null; signed_at?: string | null; signer_name?: string | null; signature?: string | null; customer_note?: string | null; layout_changed?: boolean }
+export interface Share { token: string; order_id: string; created_at: string; expires_at: string; viewed_at?: string | null; signed_at?: string | null; signer_name?: string | null; signature?: string | null; customer_note?: string | null; confirmed?: string[] | null; layout_changed?: boolean }
 export interface PortalData { order: { id: string; title: string; order_no?: string | null; status: OrderStatus; project: Project; updated_at: string }; customer: { name: string; address: string }; share: { signed_at?: string | null; signer_name?: string | null; signature?: string | null; expires_at: string } }
 export type FbKind = 'bug' | 'idea' | 'design' | 'other';
 export type FbStatus = 'new' | 'doing' | 'done' | 'wontfix';
@@ -141,7 +141,7 @@ export const repo = {
   // --- קישור ללקוח: צפייה, בחירת גיד ואישור בחתימה ---
   async shares(oid: string): Promise<Share[]> {
     if (!sb) return J<Share[]>('bs.shares', []).filter((x) => x.order_id === oid).sort((a, b) => b.created_at.localeCompare(a.created_at));
-    return ok(await sb.from('order_shares').select('token,order_id,created_at,expires_at,viewed_at,signed_at,signer_name,signature,customer_note,layout_changed').eq('order_id', oid).order('created_at', { ascending: false }));
+    return ok(await sb.from('order_shares').select('token,order_id,created_at,expires_at,viewed_at,signed_at,signer_name,signature,customer_note,layout_changed,confirmed').eq('order_id', oid).order('created_at', { ascending: false }));
   },
   async createShare(oid: string): Promise<Share> {
     if (!sb) { const row: Share = { token: id(), order_id: oid, created_at: now(), expires_at: new Date(Date.now() + 45 * 864e5).toISOString() }; W('bs.shares', [row, ...J<Share[]>('bs.shares', [])]); return row; }
@@ -156,7 +156,7 @@ export const repo = {
       if (body.mode === 'get') { const c = J<Customer[]>('bs.customers', []).find((x) => x.id === o.customer_id); return { order: o, customer: { name: c?.name || '', address: c?.address || '' }, share: sh } as T; }
       if (sh.signed_at) throw new Error('ההדמיה כבר אושרה.');
       const at = now(), manual = body.manual as Project['manual'], changed = !!manual && JSON.stringify(manual) !== JSON.stringify(o.project.manual || {});
-      W('bs.shares', shares.map((x) => (x === sh ? { ...x, signed_at: at, signer_name: String(body.name), signature: String(body.signature), customer_note: String(body.note || '') || null, layout_changed: changed } : x)));
+      W('bs.shares', shares.map((x) => (x === sh ? { ...x, signed_at: at, signer_name: String(body.name), signature: String(body.signature), customer_note: String(body.note || '') || null, layout_changed: changed, confirmed: Array.isArray(body.confirmed) ? (body.confirmed as string[]) : null } : x)));
       W('bs.orders', orders.map((x) => (x === o ? { ...x, status: 'approved', project: changed ? { ...o.project, manual } : o.project, updated_at: at } : x)));
       return { ok: true, signed_at: at } as T;
     }

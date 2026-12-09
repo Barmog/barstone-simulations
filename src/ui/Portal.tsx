@@ -65,7 +65,7 @@ export function Portal({ token }: { token: string }) {
   async function sign() {
     if (!sig || !agree || name.trim().length < 2 || overlap || trying) return; setBusy(true);
     try {
-      const r = await repo.portal<{ signed_at: string }>({ mode: 'sign', token, name: name.trim(), signature: sig, note, manual: project!.manual || {} });
+      const r = await repo.portal<{ signed_at: string }>({ mode: 'sign', token, name: name.trim(), signature: sig, note, manual: project!.manual || {}});
       setSigned({ at: r.signed_at, name: name.trim(), sig }); scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { useStore.getState().setToast((e as Error).message); }
     setBusy(false);

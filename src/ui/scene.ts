@@ -1,7 +1,7 @@
 // בניית סצנת התלת־ממד מתוך מודל המטבח. יחידות: מטר. x בתוכנית → x, y בתוכנית → z, גובה → y.
 import { Finish } from '../data/lucente';
 import * as THREE from 'three';
-import { Cutout, PLINTH_H, chamferOutline, Piece, Project, SEAT_DEPTH, Side, UPPER_TOP, chairCount, cornerExt, corners, fallReturns, hostEdge, splashParts, isVertical, longIsX, upperBottom } from '../core/model';
+import { apronOf, bowlSplit, Cutout, PLINTH_H, chamferOutline, Piece, Project, SEAT_DEPTH, Side, UPPER_TOP, chairCount, cornerExt, corners, fallReturns, hostEdge, splashParts, isVertical, longIsX, upperBottom } from '../core/model';
 import { NestResult, Placement, Rect, isBody, localToSlab, segLocal } from '../core/nesting';
 import { FINISHES, faucetById, floorById } from '../core/catalog';
 
@@ -141,7 +141,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
       });
     };
     // קנט (עיבוי) מתחבר למשטח בגרונג 45°, בדיוק כמו מפל: המשטח נחתך באלכסון גם בצלעות הקנט (כולל האלכסון של חלק קטום)
-    const mtr = !p.outline || !!p.chamfers?.length, es = project.apronH > T ? edgesOf() : [];
+    const mtr = !p.outline || !!p.chamfers?.length, es = apronOf(project, p) > T ? edgesOf() : [];
     const mit: Edge[] = [...falls.map((sd) => hostEdge(p, sd)), ...(mtr ? es : [])];
     const segs = p.outline || pls.length < 2 ? [{ x: 0, y: 0, w: p.w, h: p.h }] : pls.map((pl) => segLocal(p, pl));
     // --- המשטח עצמו, עם פתחים אמיתיים ---
@@ -172,9 +172,9 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     }
     // --- קנט ---
     // חלק בצורה קטומה: הקנט הולך לאורך צלעות המתאר, כולל האלכסון
-    if (project.apronH > T) { for (const e of es) {
+    if (apronOf(project, p) > T) { for (const e of es) {
       // הקנט בגובה מלא (עד פני המשטח): גרונג 45° למשטח למעלה, וגרונג 45° בפינה שבה נפגשים שני קנטים
-      const A = project.apronH, n = Math.max(1, Math.ceil(e.len / 120));
+      const A = apronOf(project, p), n = Math.max(1, Math.ceil(e.len / 120));
       // בפינה בין שני קנטים החיתוך הוא חצי מזווית הפנייה: 45° בפינה ישרה, 22.5° באלכסון של חלק קטום
       const meets = (x: number, y: number) => { const o = es.find((o) => o !== e && [[o.x, o.y], [o.x + o.dx * o.len, o.y + o.dy * o.len]].some(([qx, qy]) => Math.abs(qx - x) < 1.5 && Math.abs(qy - y) < 1.5)); if (!o) return 0; const c = Math.max(-1, Math.min(1, e.nx * o.nx + e.ny * o.ny)); return Math.tan(Math.acos(c) / 2); };
       const k0 = !mtr ? 0 : e.fall0 ? 1 : meets(e.x, e.y), k1 = !mtr ? 0 : e.fall1 ? 1 : meets(e.x + e.dx * e.len, e.y + e.dy * e.len), m1 = k1 > 0;
@@ -285,7 +285,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     for (const c of cuts) {
       const cx = p.x + c.x + c.w / 2, cz = p.y + c.y + c.h / 2;
       if (c.kind === 'sink') {
-        const depth = 200, horiz = c.w >= c.h, bowls = c.bowls && c.bowls !== 'single' ? (c.bowls === 'even' ? [0.5] : [0.6]) : [];
+        const depth = 200, horiz = c.w >= c.h, bs = bowlSplit(c, p), bowls = bs == null ? [] : [bs];
         const fb = c.built ? T : 3, yb = H - T - depth; // תחתית הכיור (פנים)
         sinks.push(new THREE.Vector3(cx * S, H * S, cz * S));
         // אבן לחלקי הכיור: UV לפי המידה האמיתית, כדי שהגיד לא יימתח
@@ -419,7 +419,7 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
       g.computeVertexNormals();
       // מפל שפוגש קנט (למשל בחזית האי): הקצה האנכי של המפל נחתך ב-45° לכל הגובה, ופס עיבוי ברוחב הקנט סוגר אותו —
       // כך המפל נראה מהחזית בעובי הקנט, בלי שרואים את עובי האבן
-      const A = project.apronH, rets = fallReturns(project, q), side0: Side = e.dx ? 'left' : 'back', side1: Side = e.dx ? 'right' : 'front';
+      const A = apronOf(project, project.pieces.find((x) => x.id === q.host)), rets = fallReturns(project, q), side0: Side = e.dx ? 'left' : 'back', side1: Side = e.dx ? 'right' : 'front';
       const cap0 = rets.includes(side0), cap1 = rets.includes(side1), a0 = o0 * S, a1 = (o0 + len) * S;
       if (cap0 || cap1) {
         for (let i = 0; i < P.count; i++) {

@@ -47,13 +47,15 @@ export interface NestResult {
 }
 
 interface SplashSlot { piece: Piece; host: Piece; side: Side; low: boolean; start: number; end: number }
-interface Block { key: string; pieceId: string; L: number; H: number; wid: number; seg: number; segs: number; off: number; lock: boolean; stripsBefore: Side[]; stripsAfter: Side[]; stripOf?: Side; extra?: string;
+interface Block { key: string; pieceId: string; L: number; H: number; wid: number; seg: number; segs: number; off: number; lock: boolean; stripsBefore: Side[]; stripsAfter: Side[]; stripOf?: Side; extra?: string; ap?: number;
   /** אורך נוסף לפני ואחרי המקטע (חיפוי שממשיך לפינה), כיוון החלק, וחיפוי מוצמד. */
   lead?: number; tail?: number; lx?: boolean; splash?: SplashSlot;
   /** מפלים שנחתכים צמוד לקצה המקטע (המשך גיד מהמשטח אל המפל). */
   falls?: { piece: Piece; side: Side; host: Piece }[] }
 const fullL = (b: Block) => b.L + (b.lead || 0) + (b.tail || 0);
 interface Opts { W: number; H: number; kerf: number; margin: number; apronH: number }
+/** גובה הקנט של חלק (חלק יכול לקבל גובה משלו). */
+const apOf = (p: Piece, o: Opts) => p.apronH ?? o.apronH;
 type Manual = NonNullable<Project['manual']>;
 
 const hit = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -105,7 +107,7 @@ function toBlocks(project: Project, o: Opts): Block[] {
     if (!match || q.kind !== 'splash' || !q.host || !q.side) continue;
     const h = byId.get(q.host); if (!h || isVertical(h) || h.outline) continue;
     const longSides: Side[] = longIsX(h) ? ['back', 'front'] : ['left', 'right'];
-    const aprH = o.apronH > 0 ? h.aprons.filter((sd) => longSides.includes(sd)).length * (o.kerf + o.apronH) : 0;
+    const aprH = apOf(h, o) > 0 ? h.aprons.filter((sd) => longSides.includes(sd)).length * (o.kerf + apOf(h, o)) : 0;
     if (!longSides.includes(q.side) || attached.has(h.id) || pieceWid(h) + aprH + o.kerf + q.h > o.H - 2 * o.margin) continue;
     // חיפוי שממשיך לפינה מאריך את המקטע הראשון/האחרון; אם גם כך הוא לא נכנס בלוח — החיפוי נחתך בנפרד
     const { lead, tail } = ext(q, h), { pts } = split(h, lead, tail);
@@ -133,13 +135,13 @@ function toBlocks(project: Project, o: Opts): Block[] {
     const longSides: Side[] = lx ? ['back', 'front'] : ['left', 'right'];
     // מפל על צלע מבטל את הקנט שם (המפל הוא הסיום של הצלע)
     const wfSides = new Set(project.pieces.filter((w) => w.kind === 'waterfall' && w.host === p.id).map((w) => w.side));
-    const aprons = o.apronH > 0 ? p.aprons.filter((s) => !wfSides.has(s)) : [];
+    const A = apOf(p, o), aprons = A > 0 ? p.aprons.filter((s) => !wfSides.has(s)) : [];
     const before = aprons.filter((s) => s === longSides[0]), after = aprons.filter((s) => s === longSides[1]);
     const sq0 = attached.get(p.id), e0 = sq0 ? ext(sq0, p) : { lead: 0, tail: 0 }, { pts } = split(p, e0.lead, e0.tail);
     const segs = pts.length - 1;
     for (let i = 0; i < segs; i++) {
       const L = pts[i + 1] - pts[i];
-      const sq = attached.get(p.id), b: Block = { key: `${p.id}|${i}`, pieceId: p.id, L, wid, H: wid + (before.length + after.length) * (o.kerf + o.apronH), seg: i, segs, off: pts[i], lock: p.grainLock, stripsBefore: before, stripsAfter: after, lx };
+      const sq = attached.get(p.id), b: Block = { key: `${p.id}|${i}`, pieceId: p.id, L, wid, H: wid + (before.length + after.length) * (o.kerf + A), ap: A, seg: i, segs, off: pts[i], lock: p.grainLock, stripsBefore: before, stripsAfter: after, lx };
       if (sq) {
         // החלק של החיפוי שמעל המקטע הזה; במקטע הראשון והאחרון הוא יכול להמשיך לפינה
         const s0 = sq.off || 0, s1 = s0 + sq.w, start = i === 0 ? s0 : Math.max(s0, pts[i]), end = i === segs - 1 ? s1 : Math.min(s1, pts[i + 1]);
@@ -150,11 +152,11 @@ function toBlocks(project: Project, o: Opts): Block[] {
       blocks.push(b);
     }
     // קנט בצדדים הקצרים: פס נפרד
-    for (const s of aprons.filter((s) => !longSides.includes(s))) blocks.push({ key: `${p.id}|k-${s}`, pieceId: p.id, L: wid, wid: o.apronH, H: o.apronH, seg: 0, segs: 1, off: 0, lock: false, stripsBefore: [], stripsAfter: [], stripOf: s });
+    for (const s of aprons.filter((s) => !longSides.includes(s))) blocks.push({ key: `${p.id}|k-${s}`, pieceId: p.id, L: wid, wid: A, H: A, ap: A, seg: 0, segs: 1, off: 0, lock: false, stripsBefore: [], stripsAfter: [], stripOf: s });
   }
   // מפל שפוגש קנט: פס עיבוי אנכי לסגירת הקצה (ברוחב הקנט, בגובה המפל עד תחתית הקנט)
-  for (const w of project.pieces.filter((q) => q.kind === 'waterfall')) for (const sd of fallReturns(project, w))
-    blocks.push({ key: `${w.id}|k-${sd}`, pieceId: w.id, L: Math.max(100, project.counterH - o.apronH), wid: o.apronH, H: o.apronH, seg: 0, segs: 1, off: 0, lock: false, stripsBefore: [], stripsAfter: [], stripOf: sd });
+  for (const w of project.pieces.filter((q) => q.kind === 'waterfall')) for (const sd of fallReturns(project, w)) { const A = apOf(byId.get(w.host!)!, o);
+    blocks.push({ key: `${w.id}|k-${sd}`, pieceId: w.id, L: Math.max(100, project.counterH - A), wid: A, H: A, ap: A, seg: 0, segs: 1, off: 0, lock: false, stripsBefore: [], stripsAfter: [], stripOf: sd }); }
   // כיור בנוי מאבן: תחתית + 4 דפנות (ובכיור כפול גם מחיצה) נחתכים מהלוח
   for (const c of project.cutouts.filter((c) => c.kind === 'sink' && c.built)) {
     const t = project.thickness, D = 200, parts: [string, number, number][] = [['כיור · תחתית', c.w, c.h], ['כיור · דופן', c.w, D], ['כיור · דופן', c.w, D], ['כיור · דופן', c.h - 2 * t, D], ['כיור · דופן', c.h - 2 * t, D]];
@@ -200,7 +202,7 @@ function maxRects(W: number, H: number, o: Opts) {
 }
 
 function place(bl: Block, r: Rect & { rot: boolean }, slab: number, o: Opts): Placement[] {
-  const step = o.kerf + o.apronH, sp = bl.splash, spH = sp ? o.kerf + sp.piece.h : 0;
+  const A = bl.ap ?? o.apronH, step = o.kerf + A, sp = bl.splash, spH = sp ? o.kerf + sp.piece.h : 0;
   // הצד "הנמוך" (y קטן, או x קטן כשמסובב) של הבלוק: חלק לאורך y שלא מסובב מתהפך על הלוח
   const flip = !r.rot && bl.lx === false, low = flip ? bl.stripsAfter : bl.stripsBefore, high = flip ? bl.stripsBefore : bl.stripsAfter;
   const spLow = !!sp && sp.low !== flip, lowH = low.length * step + (spLow ? spH : 0), highStart = (sp && !spLow ? spH : 0) + o.kerf;
@@ -209,12 +211,12 @@ function place(bl: Block, r: Rect & { rot: boolean }, slab: number, o: Opts): Pl
   let body: Rect;
   if (!r.rot) {
     body = { x: r.x + lead, y: r.y + lowH, w: bl.L, h: bl.wid };
-    low.forEach((sd, i) => strips.push({ side: sd, rect: { x: body.x, y: r.y + i * step, w: bl.L, h: o.apronH } }));
-    high.forEach((sd, i) => strips.push({ side: sd, rect: { x: body.x, y: body.y + bl.wid + highStart + i * step, w: bl.L, h: o.apronH } }));
+    low.forEach((sd, i) => strips.push({ side: sd, rect: { x: body.x, y: r.y + i * step, w: bl.L, h: A } }));
+    high.forEach((sd, i) => strips.push({ side: sd, rect: { x: body.x, y: body.y + bl.wid + highStart + i * step, w: bl.L, h: A } }));
   } else {
     body = { x: r.x + lowH, y: r.y + (bl.lx === false ? lead : tail), w: bl.wid, h: bl.L };
-    low.forEach((sd, i) => strips.push({ side: sd, rect: { x: r.x + i * step, y: body.y, w: o.apronH, h: bl.L } }));
-    high.forEach((sd, i) => strips.push({ side: sd, rect: { x: body.x + bl.wid + highStart + i * step, y: body.y, w: o.apronH, h: bl.L } }));
+    low.forEach((sd, i) => strips.push({ side: sd, rect: { x: r.x + i * step, y: body.y, w: A, h: bl.L } }));
+    high.forEach((sd, i) => strips.push({ side: sd, rect: { x: body.x + bl.wid + highStart + i * step, y: body.y, w: A, h: bl.L } }));
   }
   const host: Placement = { key: bl.key, pieceId: bl.pieceId, slab, body, block: { x: r.x, y: r.y, w: r.w, h: r.h }, rot: r.rot, seg: bl.seg, segs: bl.segs, off: bl.off, len: bl.L, strips, stripOf: bl.stripOf, extra: bl.extra };
   const out0: Placement[] = [host];
@@ -341,7 +343,7 @@ export function nest(project: Project): NestResult {
   const usedArea = res.slabs.reduce((s, sl) => s + sl.placements.filter((p) => !p.attached).reduce((t, p) => t + p.block.w * p.block.h, 0), 0);
   const pieceArea = project.pieces.reduce((s, p) => s + p.w * p.h, 0);
   const joints: Joint[] = blocks.filter((b) => b.segs > 1 && b.seg > 0 && !b.stripOf && !b.extra).map((b) => ({ pieceId: b.pieceId, at: b.off }));
-  const apronLen = o.apronH > 0 ? project.pieces.reduce((s, p) => s + p.aprons.reduce((t, sd) => t + (sd === 'front' || sd === 'back' ? p.w : p.h), 0), 0) : 0;
+  const apronLen = project.pieces.reduce((s, p) => s + (apOf(p, o) <= 0 ? 0 : p.aprons.reduce((t, sd) => t + (sd === 'front' || sd === 'back' ? p.w : p.h), 0)), 0);
   return {
     slabs: res.slabs.map((s) => ({ w: o.W, h: o.H, placements: s.placements, used: Math.round((s.placements.filter((p) => !p.attached).reduce((t, p) => t + p.block.w * p.block.h, 0) / (o.W * o.H)) * 100) })),
     unplaced: res.unplaced.map((b) => ({ pieceId: b.pieceId, len: b.L, wid: b.H, reason: b.lock ? 'גדול מהלוח (כיוון הגיד נעול)' : 'גדול מהלוח' })),

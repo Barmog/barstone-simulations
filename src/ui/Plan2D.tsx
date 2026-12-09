@@ -1,6 +1,6 @@
 // עורך התוכנית: מבט על חי. גרירת חלקים ופתחים, ידיות לשינוי מידות, מידות שנערכות ישירות על השרטוט.
 import { PointerEvent as RPE, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CUT_HE, Cutout, Piece, Project, Side, bounds, corners, reshape, hostEdge, isVertical, letter, longIsX } from '../core/model';
+import { apronOf, bowlSplit, CUT_HE, Cutout, Piece, Project, Side, bounds, corners, reshape, hostEdge, isVertical, letter, longIsX } from '../core/model';
 import { isBody, segLocal, slabToLocalMatrix } from '../core/nesting';
 import { useStore } from '../store';
 import { Icon } from './icons';
@@ -213,7 +213,7 @@ export function Plan2D() {
               <path d={path(p)} fill="none" stroke={on ? 'var(--sand)' : 'rgba(27,26,24,.55)'} strokeWidth={(on ? 2.6 : 1.1) * k} pointerEvents="none" />
               {on && <path d={path(p)} fill="none" stroke="var(--sand)" strokeOpacity=".28" strokeWidth={9 * k} pointerEvents="none" />}
               {/* פתחים */}
-              {project.cutouts.filter((c) => c.pieceId === p.id).map((c) => <CutoutShape key={c.id} c={c} k={k} on={sel?.type === 'cutout' && sel.id === c.id} bad={bad.has(c.id)}
+              {project.cutouts.filter((c) => c.pieceId === p.id).map((c) => <CutoutShape key={c.id} c={c} k={k} host={p} on={sel?.type === 'cutout' && sel.id === c.id} bad={bad.has(c.id)}
                 onDown={(e) => { select({ type: 'cutout', id: c.id }); const m = toMm(e); down(e, { kind: 'cut', id: c.id, mx: m.x, my: m.y, ox: c.x, oy: c.y }); }} />)}
               <g pointerEvents="none" textAnchor="middle" style={{ direction: 'ltr' }}>
                 <rect x={p.w / 2 - 12 * k} y={p.h / 2 - 22 * k} width={24 * k} height={19 * k} rx={6 * k} fill="var(--ink)" opacity={Math.min(p.w, p.h) > 44 * k ? 1 : 0} />
@@ -228,8 +228,8 @@ export function Plan2D() {
         {corners(project).map((c) => <line key={`cr-${c.b.id}`} x1={c.x1} y1={c.y1} x2={c.x2} y2={c.y2} stroke="var(--cut)" strokeWidth={2.2 * k} strokeDasharray={`${7 * k} ${5 * k}`} pointerEvents="none" />)}
 
         {/* קנטים */}
-        {project.apronH > 0 && flat.filter((p) => p.chamfers?.length && p.outline && p.aprons.length).map((p) => <path key={`${p.id}-edge`} d={`M${p.outline!.map((q) => `${p.x + q.x},${p.y + q.y}`).join('L')}Z`} fill="none" stroke="var(--edge)" strokeWidth={3 * k} strokeLinejoin="round" pointerEvents="none" />)}
-        {project.apronH > 0 && flat.filter((p) => !p.chamfers?.length).flatMap((p) => p.aprons.map((s) => { const l = sideLine(p, s, 2.2 * k); return <line key={`${p.id}-${s}`} {...l} stroke="var(--edge)" strokeWidth={3 * k} strokeLinecap="round" pointerEvents="none" />; }))}
+        {flat.filter((p) => apronOf(project, p) > 0 && p.chamfers?.length && p.outline && p.aprons.length).map((p) => <path key={`${p.id}-edge`} d={`M${p.outline!.map((q) => `${p.x + q.x},${p.y + q.y}`).join('L')}Z`} fill="none" stroke="var(--edge)" strokeWidth={3 * k} strokeLinejoin="round" pointerEvents="none" />)}
+        {flat.filter((p) => apronOf(project, p) > 0 && !p.chamfers?.length).flatMap((p) => p.aprons.map((s) => { const l = sideLine(p, s, 2.2 * k); return <line key={`${p.id}-${s}`} {...l} stroke="var(--edge)" strokeWidth={3 * k} strokeLinecap="round" pointerEvents="none" />; }))}
 
         {/* חיפוי: פרוס החוצה מהמשטח במידות האמיתיות, עם הגיד מהלוח והחלונות. מפל: פס לאורך הצלע */}
         {project.pieces.filter(isVertical).map((q) => {
@@ -294,7 +294,8 @@ export function Plan2D() {
   );
 }
 
-function CutoutShape({ c, k, on, bad, onDown }: { c: Cutout; k: number; on: boolean; bad: boolean; onDown: (e: RPE) => void }) {
+function CutoutShape({ c, k, on, bad, onDown, host }: { c: Cutout; k: number; on: boolean; bad: boolean; onDown: (e: RPE) => void; host?: Piece }) {
+  const split = bowlSplit(c, host);
   const stroke = bad ? 'var(--err)' : on ? 'var(--sand)' : 'rgba(27,26,24,.7)', sw = (on || bad ? 2.4 : 1.2) * k;
   const common = { onPointerDown: onDown, style: { cursor: 'move' as const } };
   if (c.round) return <g {...common}><circle cx={c.x + c.w / 2} cy={c.y + c.h / 2} r={c.w / 2} fill="#2a2a2a" stroke={stroke} strokeWidth={sw} /><circle cx={c.x + c.w / 2} cy={c.y + c.h / 2} r={Math.max(c.w / 2, 11 * k)} fill="transparent" /></g>;
@@ -307,7 +308,7 @@ function CutoutShape({ c, k, on, bad, onDown }: { c: Cutout; k: number; on: bool
   return <g {...common}>
     <defs><linearGradient id={g} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f4f5f6" /><stop offset="1" stopColor="#b9bdc2" /></linearGradient></defs>
     <rect x={c.x} y={c.y} width={c.w} height={c.h} rx={c.kind === 'sink' ? 26 : 6} fill={c.kind === 'sink' ? (c.built ? '#d9d2c4' : `url(#${g})`) : 'rgba(255,255,255,.6)'} stroke={stroke} strokeWidth={sw} strokeDasharray={c.kind === 'hole' ? `${5 * k} ${4 * k}` : undefined} />
-    {c.kind === 'sink' && c.bowls && c.bowls !== 'single' && (c.w >= c.h ? <line x1={c.x + c.w * (c.bowls === 'even' ? 0.5 : 0.6)} y1={c.y + 6} x2={c.x + c.w * (c.bowls === 'even' ? 0.5 : 0.6)} y2={c.y + c.h - 6} stroke="#6d7177" strokeWidth={14} /> : <line x1={c.x + 6} y1={c.y + c.h * (c.bowls === 'even' ? 0.5 : 0.6)} x2={c.x + c.w - 6} y2={c.y + c.h * (c.bowls === 'even' ? 0.5 : 0.6)} stroke="#6d7177" strokeWidth={14} />)}
+    {c.kind === 'sink' && split != null && (c.w >= c.h ? <line x1={c.x + c.w * split} y1={c.y + 6} x2={c.x + c.w * split} y2={c.y + c.h - 6} stroke="#6d7177" strokeWidth={14} /> : <line x1={c.x + 6} y1={c.y + c.h * split} x2={c.x + c.w - 6} y2={c.y + c.h * split} stroke="#6d7177" strokeWidth={14} />)}
     {c.kind === 'sink' && <><rect x={c.x + 22} y={c.y + 22} width={Math.max(1, c.w - 44)} height={Math.max(1, c.h - 44)} rx={18} fill="none" stroke="rgba(0,0,0,.18)" strokeWidth={Math.max(2, k)} /><circle cx={c.x + c.w / 2} cy={c.y + c.h / 2} r={24} fill="#8d9197" /></>}
     {c.w > 70 * k && <text x={c.x + c.w / 2} y={c.y + c.h / 2 + (c.kind === 'sink' ? 62 : 4 * k)} textAnchor="middle" fontSize={10.5 * k} fill={c.kind === 'sink' ? '#5a5e63' : 'var(--ink2)'} pointerEvents="none">{c.name || CUT_HE[c.kind]}</text>}
   </g>;

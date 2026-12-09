@@ -7,7 +7,7 @@ import { fireberry } from '../data/fireberry';
 import { odoo } from '../data/odoo';
 import { approvalHash } from '../core/approval';
 import { ApprovePanel, CutList, JointShots, JointTable, SlabTable, Stamp, jointRows, useJointShots } from './Production';
-import { CUT_HE, Project, SIDE_HE, UPPER_HE, chairCount, corners, isVertical, letter } from '../core/model';
+import { apronOf, apronText, CUT_HE, Project, SIDE_HE, UPPER_HE, chairCount, corners, isVertical, letter } from '../core/model';
 import { FINISHES, faucetById } from '../core/catalog';
 import { go, useStore } from '../store';
 import { Icon } from './icons';
@@ -85,7 +85,7 @@ export function Doc({ id }: { id: string }) {
   const block = (
     <div className="tb">
       <div><h4>פרטי לקוח</h4><p><b>שם:</b> {customer?.name || '—'}</p><p><b>טלפון:</b> <span dir="ltr">{customer?.phone || '—'}</span></p><p><b>כתובת:</b> {customer?.address || '—'}</p></div>
-      <div><h4>פרטי הזמנה</h4><p><b>מס׳ הזמנה:</b> {order.order_no || '—'}</p><p><b>חומר:</b> {material}</p><p><b>קנט:</b> {project.apronH ? `${project.apronH} מ"מ בגרונג` : 'ישר'}</p>
+      <div><h4>פרטי הזמנה</h4><p><b>מס׳ הזמנה:</b> {order.order_no || '—'}</p><p><b>חומר:</b> {material}</p><p><b>קנט:</b> {apronText(project) ? `${apronText(project)} · בגרונג` : 'ישר'}</p>
         <p><b>כיור:</b> {sinks.length ? sinks.map((c) => `${c.built ? 'בנוי' : 'קנוי'} ${cm(c.w)}×${cm(c.h)}`).join(' · ') : '—'}</p><p><b>כיריים:</b> {cooktops.length ? cooktops.map((c) => `${cm(c.w)}×${cm(c.h)}`).join(' · ') : '—'}</p></div>
       <div className="tb-notes"><h4>הערות</h4>{NOTES.map((n) => <p key={n}>• {n}</p>)}</div>
       {signed?.signature ? <div className="tb-sign signed"><h4>אישור הלקוח · דיגיטלי</h4><img src={signed.signature} alt="חתימה" /><p><b>{signed.signer_name}</b> · {new Date(signed.signed_at!).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
@@ -218,7 +218,7 @@ export function Doc({ id }: { id: string }) {
         </>)}
         {page('חלקים, פתחים ואביזרים', <>
           <table className="parts"><thead><tr><th>#</th><th>חלק</th><th>מידות (מ"מ)</th><th>חומר</th><th>קנט</th><th>פרופיל</th><th>פתחים</th><th>הערות</th></tr></thead><tbody>
-            {project.pieces.map((p, i) => { const cuts = project.cutouts.filter((c) => c.pieceId === p.id), ap = !isVertical(p) && p.aprons.length && project.apronH ? project.apronH : 0; return (
+            {project.pieces.map((p, i) => { const cuts = project.cutouts.filter((c) => c.pieceId === p.id), ap = !isVertical(p) && p.aprons.length ? Math.max(0, apronOf(project, p)) : 0; return (
               <tr key={p.id}><td><b className="mono">{letter(i)}</b></td><td>{p.name}</td><td className="mono">{Math.round(p.w)}×{Math.round(p.h)}</td><td>{stone.name} · {project.thickness}</td>
                 <td>{ap ? `גרונג ${ap} · ${p.aprons.map((s) => SIDE_HE[s]).join(', ')}` : 'ישר'}</td><td className="prof" dangerouslySetInnerHTML={{ __html: edgeProfileSvg(project.thickness, ap) }} />
                 <td>{cuts.map((c) => `${c.name || CUT_HE[c.kind]} ${c.round ? `Ø${Math.round(c.w)}` : `${Math.round(c.w)}×${Math.round(c.h)}`}`).join(' · ') || '—'}</td>
