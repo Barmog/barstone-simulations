@@ -88,6 +88,9 @@ export function LeftPanel() {
   const norm = (t?: string | null) => (t || '').toLowerCase().replace(/[׳'"\s-]/g, '');
   const natInput = useRef<HTMLInputElement>(null), [natBusy, setNatBusy] = useState(false);
   const [natClean, setNatClean] = useState<CleanOpts>({});
+  // מעבר שלב: הפאנל נפתח מראש השלב החדש (ולא באמצע הגלילה של השלב הקודם)
+  const asideEl = useRef<HTMLElement>(null);
+  useEffect(() => { asideEl.current?.scrollTo({ top: 0 }); }, [step]);
   // אבן טבעית: חובה תמונה של הלוח, ואז המערכת שואלת מה גודל הלוח — והנסטינג נבנה לפי המידה הזאת
   const [nat, setNat] = useState<{ file: File; preview: string; bmp: ImageBitmap; quad: Quad } | null>(null), [natL, setNatL] = useState(''), [natW, setNatW] = useState(''), [natName, setNatName] = useState('');
   async function pickNatural(f?: File) {
@@ -106,7 +109,7 @@ export function LeftPanel() {
       const img = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/jpeg', isLocal ? 0.8 : 0.86)); if (!img) throw new Error('לא הצלחתי לעבד את התמונה.');
       const url = await repo.uploadCustomStone(img);
       set({ stoneId: 'custom', customStone: { name: natName.trim() || 'אבן טבעית', url, w, h }, slabW: w, slabH: h, bookmatch: 'no', manual: {} });
-      useStore.getState().setToast(`האבן הטבעית נוספה, לוח ${cm(w)}×${cm(h)} ס"מ. פריסת החלקים חושבה לפי המידה הזאת.`); closeNat();
+      useStore.getState().setToast(`האבן הטבעית נוספה, לוח \u200E${cm(w)}×${cm(h)}\u200E ס"מ. פריסת החלקים חושבה לפי המידה הזאת.`); closeNat();
     } catch (e) { useStore.getState().setToast((e as Error).message); }
     setNatBusy(false);
   }
@@ -248,7 +251,7 @@ export function LeftPanel() {
       <span className="cap">נסטינג</span>
       <div className="metrics">
         <div className="metric"><small>לוחות</small><b>{m?.slabs ?? 0}</b></div><div className="metric"><small>ניצולת</small><b>{m?.utilization ?? 0}%</b></div>
-        <div className="metric"><small>חיבורים</small><b>{m?.joints ?? 0}</b></div><div className="metric"><small>קנט · מטר</small><b>{((m?.apronLen || 0) / 1000).toFixed(2)}</b></div>
+        <div className="metric" title="כל החיבורים: פינות, מפלים וחיבורים באמצע משטח"><small>חיבורים</small><b>{jointRows(project, nest).length}</b></div><div className="metric"><small>קנט · מטר</small><b>{((m?.apronLen || 0) / 1000).toFixed(2)}</b></div>
       </div>
       {nest?.slabs.map((s, n) => <div key={n} className="row" style={{ fontSize: 13 }}><span>לוח {n + 1}</span><div style={{ flex: 1, height: 6, borderRadius: 3, background: 'rgba(27,26,24,.08)' }}><div style={{ width: `${s.used}%`, height: '100%', borderRadius: 3, background: s.used < 25 ? 'var(--warn)' : 'var(--cut)' }} /></div><span className="mono">{s.used}%</span></div>)}
     </section>
@@ -287,7 +290,7 @@ export function LeftPanel() {
         <div key={u.id} className={`upg ${u.active ? 'on' : ''}`}>
           <div className="row"><b>{u.title}</b><span className="sp" /><button className={`btn sm ${u.active ? '' : 'primary'}`} onClick={() => apply(u.apply)}>{u.active ? 'הסר' : 'הוסף'}</button></div>
           <p>{u.pitch}</p>
-          <span className="mute mono" style={{ fontSize: 11.5 }}>{u.dRm ? `${u.dRm > 0 ? '+' : ''}${u.dRm} מטר רץ` : u.dArea ? 'אבן לכיור בנוי' : 'בלי אבן נוספת'}{u.dSlabs ? ` · ${u.dSlabs > 0 ? '+' : ''}${u.dSlabs} לוח` : u.dArea > 0 ? ' · בלי לוח נוסף' : ''}</span>
+          <span className="mute" style={{ fontSize: 11.5 }}>{u.dRm ? <><bdi dir="ltr" className="mono">{u.dRm > 0 ? '+' : ''}{u.dRm}</bdi> מטר רץ</> : u.dArea ? 'אבן לכיור בנוי' : 'בלי אבן נוספת'}{u.dSlabs ? <> · <bdi dir="ltr" className="mono">{u.dSlabs > 0 ? '+' : ''}{u.dSlabs}</bdi> לוח</> : u.dArea > 0 ? ' · בלי לוח נוסף' : ''}</span>
         </div>
       ))}
     </section>
@@ -314,7 +317,7 @@ export function LeftPanel() {
   </>;
 
   return (
-    <aside className="panel glass">
+    <aside className="panel glass" ref={asideEl}>
       {cmp && <Compare onClose={() => setCmp(false)} />}
       {nat && <Modal title="אבן טבעית" onClose={closeNat} wide>
         <SlabCropper bmp={nat.bmp} url={nat.preview} quad={nat.quad} aspect={natOk ? Math.max(natA!, natB!) / Math.min(natA!, natB!) : 2} onChange={(quad) => setNat({ ...nat, quad })} clean={natClean} onClean={setNatClean} />
