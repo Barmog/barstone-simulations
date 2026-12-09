@@ -132,6 +132,9 @@ export function useJointShots(project: Project | null, nest: NestResult | null, 
     if (!focus.length) { setShots({}); return; }
     setBusy(true);
     const t = setTimeout(async () => {
+      // קודם ההדמיה החיה מופיעה, ורק אחריה התקריבים: שניהם כבדים, ובטלפון חלש הם נלחמים על אותו מעבד
+      if (document.querySelector('.view canvas:not([data-drawn])')) await new Promise((r) => { addEventListener('bs-3d-drawn', r, { once: true }); setTimeout(r, 60000); });
+      if (!live) return;
       const { renderJoints } = await import('./render');
       const s = await renderJoints(project, nest, stoneUrl, focus, W, H, finish); if (live) { setShots(s); setBusy(false); }
     }, 700);
