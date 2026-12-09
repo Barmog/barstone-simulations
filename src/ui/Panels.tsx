@@ -156,6 +156,7 @@ export function LeftPanel() {
         <b>{s.name}</b><small>{s.en || ' '}{s.series ? ` · ${s.series}` : ''}{s.stock === 'no' ? ' · אין במלאי' : ''}</small>
       </button>)}{!shown.length && <div className="mute" style={{ fontSize: 13 }}>לא נמצא דגם בשם הזה.</div>}</div>
       <div className="row"><b style={{ fontSize: 14 }}>{stoneLabel(stone)}</b></div>
+      {stone.novo && norm(stone.novo.split(' · ')[0]) !== norm(stone.name) && <div className="mute" style={{ fontSize: 12, marginTop: -6 }}>לשעבר (נובו): {stone.novo}</div>}
       <div style={{ height: 120, borderRadius: 14, background: `#ddd url("${stone.url}") center/cover`, boxShadow: 'inset 0 0 0 .5px rgba(0,0,0,.2)' }} />
       {stone.stock === 'no' && <div className="note err">הדגם הזה מסומן "אין במלאי". כדאי להציע ללקוח דגם דומה.</div>}
       {!stone.hasImage && <div className="note">לדגם הזה אין עדיין תמונת לוח, ולכן ההדמיה מציגה אבן כללית.</div>}

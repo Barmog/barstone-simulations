@@ -60,7 +60,7 @@ try { seedDemo(); } catch { /* אחסון חסום — ממשיכים בלי ד�
 
 export const repo = {
   async stones(): Promise<Stone[]> {
-    if (!sb) return LUCENTE.map(([slug, name, en, series], i): Stone => ({ id: `lu${i}`, name, en, series, url: `${SITE}slabs/${slug}.jpg`, thumb: `${SITE}slabs/t/${slug}.jpg`, slab: true, stock: 'unknown', hasImage: true }));
+    if (!sb) return LUCENTE.map(([slug, name, en, series, novo], i): Stone => ({ id: `lu${i}`, name, en, series, novo: novo || null, url: `${SITE}slabs/${slug}.jpg`, thumb: `${SITE}slabs/t/${slug}.jpg`, slab: true, stock: 'unknown', hasImage: true }));
     // מנסים את העמודות החדשות קודם, ונופלים אחורה אם המסד עוד לא עודכן
     const cols = ['id,name,color,tile_path,slab_path,supplier,in_stock,bookmatch,name_en,novo_name,novo_no,active,series', 'id,name,color,tile_path,slab_path,supplier,in_stock,bookmatch,name_en,novo_name,novo_no,active', 'id,name,color,tile_path,slab_path,supplier,in_stock,bookmatch', 'id,name,color,tile_path,slab_path,supplier'];
     let data: any[] | null = null;
