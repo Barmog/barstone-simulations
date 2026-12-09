@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { PortalData, repo, stoneLabel } from '../data/repo';
 import { FINISH_HE, stoneFinish } from '../data/lucente';
-import { CUT_HE, confirmItems, isVertical, letter } from '../core/model';
+import { CUT_HE, isVertical, letter } from '../core/model';
 import { useStore } from '../store';
 import { View3D } from './View3D';
 import { Slabs } from './Slabs';
@@ -37,9 +37,7 @@ function SignaturePad({ onChange }: { onChange: (png: string | null) => void }) 
 export function Portal({ token }: { token: string }) {
   const [data, setData] = useState<PortalData | null>(null), [err, setErr] = useState('');
   const project = useStore((s) => s.project), nest = useStore((s) => s.nest), stone = useStone();
-  const [name, setName] = useState(''), [sig, setSig] = useState<string | null>(null), [agree, setAgree] = useState(false), [oks, setOks] = useState<Record<string, boolean>>({}), [note, setNote] = useState('');
-  // קנט וכיור בנוי: הלקוח מסמן כל אחד בנפרד לפני החתימה
-  const items = project ? confirmItems(project) : [], allOk = items.every((x) => oks[x.id]);
+  const [name, setName] = useState(''), [sig, setSig] = useState<string | null>(null), [agree, setAgree] = useState(false), [note, setNote] = useState('');
   const [busy, setBusy] = useState(false), [signed, setSigned] = useState<{ at: string; name: string; sig: string } | null>(null);
   const original = useRef<string>(''), origStone = useRef<unknown>(null), stones = useStore((s) => s.stones);
   const { shots: jshots } = useJointShots(project, nest, stone.url, project ? stoneFinish(project, stone.en) : 'polished', 1000, 660);
@@ -65,9 +63,9 @@ export function Portal({ token }: { token: string }) {
   const askFor = () => { const t = `מעוניין/ת לקבל הצעה גם לדגם ${stoneLabel(stone)}.`; setNote((n) => (n.includes(t) ? n : (n ? n + ' ' : '') + t)); useStore.getState().setToast('הבקשה נוספה להערה לנציג, ותישלח עם האישור'); };
   const reset = () => useStore.getState().apply((p) => ({ ...p, manual: JSON.parse(original.current) }));
   async function sign() {
-    if (!sig || !agree || !allOk || name.trim().length < 2 || overlap || trying) return; setBusy(true);
+    if (!sig || !agree || name.trim().length < 2 || overlap || trying) return; setBusy(true);
     try {
-      const r = await repo.portal<{ signed_at: string }>({ mode: 'sign', token, name: name.trim(), signature: sig, note, manual: project!.manual || {}, confirmed: items.map((x) => x.text) });
+      const r = await repo.portal<{ signed_at: string }>({ mode: 'sign', token, name: name.trim(), signature: sig, note, manual: project!.manual || {}});
       setSigned({ at: r.signed_at, name: name.trim(), sig }); scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { useStore.getState().setToast((e as Error).message); }
     setBusy(false);
@@ -132,13 +130,9 @@ export function Portal({ token }: { token: string }) {
           <label className="field"><span>שם מלא</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></label>
           <label className="field"><span>הערה לנציג (לא חובה)</span><textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
           {trying && <div className="note">מוצג עכשיו דגם אחר. החתימה היא על הדגם שבהזמנה, ולכן קודם <button className="link" onClick={() => tryStone(origStone.current)}>חוזרים לדגם שלי</button>.</div>}
-          {items.length > 0 && <div className="p-confirm">
-            <b>פרטים שנכנסים לייצור כמו שהם. מסמנים כל אחד:</b>
-            {items.map((x) => <label key={x.id} className="row chk"><input type="checkbox" checked={!!oks[x.id]} onChange={(e) => setOks({ ...oks, [x.id]: e.target.checked })} /><span><small>{x.title}</small>{x.text}</span></label>)}
-          </div>}
           <SignaturePad onChange={setSig} />
           <label className="row chk"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />קראתי ואני מאשר/ת את ההדמיה{changed ? ' ואת מיקום החלקים שבחרתי' : ''}</label>
-          <button className="btn primary big" disabled={!sig || !agree || !allOk || name.trim().length < 2 || busy || overlap || trying} onClick={sign}>{busy ? <span className="spin" /> : 'אישור וחתימה'}</button>
+          <button className="btn primary big" disabled={!sig || !agree || name.trim().length < 2 || busy || overlap || trying} onClick={sign}>{busy ? <span className="spin" /> : 'אישור וחתימה'}</button>
         </>}
       </section>
       <footer className="p-foot">Barstone · משטחי אבן ופורצלן</footer>

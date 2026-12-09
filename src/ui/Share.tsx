@@ -57,7 +57,6 @@ export function ShareModal({ orderId, title, phone, onClose }: { orderId: string
           <li className={cur.viewed_at ? 'on' : ''}><b>נצפה</b><span>{when(cur.viewed_at) || 'עוד לא נפתח'}</span></li>
           <li className={cur.signed_at ? 'on' : ''}><b>אושר ונחתם</b><span>{cur.signed_at ? `${cur.signer_name} · ${when(cur.signed_at)}` : 'ממתין'}</span></li>
         </ol>
-        {cur.signed_at && !!cur.confirmed?.length && <div className="note"><b>הלקוח אישר במפורש:</b>{cur.confirmed.map((t) => <div key={t}>✓ {t}</div>)}</div>}
         {cur.signed_at && <div className="note">{cur.layout_changed ? 'הלקוח שינה את מיקום החלקים על הלוח, והסידור שבחר נשמר בהזמנה.' : 'הלקוח אישר את הסידור שהוצע.'}{cur.customer_note ? ` הערת הלקוח: "${cur.customer_note}"` : ''}</div>}
         {cur.signature && <img className="sigimg" src={cur.signature} alt="חתימת הלקוח" />}
         <small className="mute">הקישור בתוקף עד {new Date(cur.expires_at).toLocaleDateString('he-IL')}. שינויים שתעשו בהזמנה יופיעו ללקוח בקישור הקיים.</small>
