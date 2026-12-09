@@ -1,20 +1,20 @@
 // הקישור של הלקוח: ההדמיה שלו בתלת־ממד, בחירת המקום שבו יעבור הגיד על הלוח האמיתי, ואישור בחתימה דיגיטלית.
 // בלי התחברות — רק הטוקן שבקישור. שום דבר לא נשמר עד שהלקוח מאשר.
 import { useEffect, useRef, useState } from 'react';
-import { PortalData, repo, stoneLabel } from '../data/repo';
+import { PortalData, repo, stageOf, stoneLabel } from '../data/repo';
 import { FINISH_HE, stoneFinish } from '../data/lucente';
-import { CUT_HE, confirmItems, isVertical, letter } from '../core/model';
+import { CUT_HE, STAGE_HE, confirmItems, isVertical, letter } from '../core/model';
 import { useStore } from '../store';
 import { View3D } from './View3D';
 import { Slabs } from './Slabs';
 import { asset, cm, useStone } from './util';
 import { JointShots, jointRows, useJointShots } from './Production';
 
-const TERMS = [
-  'ההדמיה להמחשה בלבד. מיקום, כיוון וגוון הגידים משתנים מלוח ללוח, ואין התחייבות לגידים.',
-  'המידות הסופיות נקבעות במדידה בשטח, לפני החיתוך.',
-  'מיקום החלקים על הלוח שבחרתי ייחשב כהעדפה; ייתכנו התאמות קטנות לפי הלוח שיגיע בפועל.',
-];
+const VEINS = 'ההדמיה להמחשה בלבד. מיקום, כיוון וגוון הגידים משתנים מלוח ללוח, ואין התחייבות לגידים.', LAYOUT = 'מיקום החלקים על הלוח שבחרתי ייחשב כהעדפה; ייתכנו התאמות קטנות לפי הלוח שיגיע בפועל.';
+const TERMS = {
+  pre: [VEINS, 'המידות בהדמיה משוערות. אחרי האישור נתאם מדידה בבית, ואת המידות הסופיות אאשר בחתימה נוספת לפני החיתוך.', LAYOUT],
+  final: [VEINS, 'המידות בהדמיה הן המידות שנמדדו אצלי בבית, ולפיהן ייחתך המשטח.', LAYOUT],
+};
 
 function SignaturePad({ onChange }: { onChange: (png: string | null) => void }) {
   const cv = useRef<HTMLCanvasElement>(null), drawing = useRef(false), dirty = useRef(false);
@@ -38,8 +38,9 @@ export function Portal({ token }: { token: string }) {
   const [data, setData] = useState<PortalData | null>(null), [err, setErr] = useState('');
   const project = useStore((s) => s.project), nest = useStore((s) => s.nest), stone = useStone();
   const [name, setName] = useState(''), [sig, setSig] = useState<string | null>(null), [agree, setAgree] = useState(false), [oks, setOks] = useState<Record<string, boolean>>({}), [note, setNote] = useState('');
-  // קנט וכיור בנוי: הלקוח מסמן כל אחד בנפרד לפני החתימה
-  const items = project ? confirmItems(project) : [], allOk = items.every((x) => oks[x.id]);
+  // קנט וכיור בנוי: הלקוח מסמן כל אחד בנפרד לפני החתימה. מה שכבר אישר לפני המדידה (ולא השתנה) מסומן מראש.
+  const stage = stageOf(data?.share), prevOk = data?.prev?.confirmed || [];
+  const items = project ? confirmItems(project, stage).map((x) => ({ ...x, already: stage === 'final' && prevOk.includes(x.text) })) : [], allOk = items.every((x) => x.already || oks[x.id]);
   const [busy, setBusy] = useState(false), [signed, setSigned] = useState<{ at: string; name: string; sig: string } | null>(null);
   const original = useRef<string>(''), origStone = useRef<unknown>(null), stones = useStore((s) => s.stones);
   const { shots: jshots } = useJointShots(project, nest, stone.url, project ? stoneFinish(project, stone.en) : 'polished', 1000, 660);
@@ -77,7 +78,8 @@ export function Portal({ token }: { token: string }) {
     <div className="portal">
       <header className="p-head"><img src={asset('logo.png')} alt="Barstone" /><span className="sp" /><span className="mute">{data.order.order_no ? `הזמנה ${data.order.order_no}` : ''}</span></header>
       <section className="p-hero">
-        <span className="eyebrow">ההדמיה שלך</span>
+        <span className="eyebrow">ההדמיה שלך · {STAGE_HE[stage]}</span>
+        <ol className="p-steps"><li className={stage === 'final' || signed ? 'on' : 'cur'}><i>{stage === 'final' || signed ? '✓' : '1'}</i>לפני מדידה<small>עיצוב, קנט וסוג כיור</small></li><li className={stage === 'pre' ? '' : signed ? 'on' : 'cur'}><i>{stage === 'final' && signed ? '✓' : '2'}</i>אחרי מדידה<small>המידות הסופיות</small></li></ol>
         <h1>{data.customer.name ? `${data.customer.name}, ` : ''}כך המטבח שלך ייראה</h1>
         <p className="mute">{data.order.title}{data.customer.address ? ` · ${data.customer.address}` : ''}</p>
         {signed && <div className="p-ok"><b>✓ אושר ונחתם</b><span>{signed.name} · {new Date(signed.at).toLocaleString('he-IL')}</span></div>}
@@ -123,21 +125,22 @@ export function Portal({ token }: { token: string }) {
       <section className="p-card p-sign">
         <span className="eyebrow">אישור</span>
         {signed ? <>
-          <h2>תודה, ההדמיה אושרה</h2>
-          <p className="mute">קיבלנו את האישור ונציג Barstone ימשיך איתכם לשלב הבא.</p>
+          <h2>{stage === 'pre' ? 'תודה, העיצוב אושר' : 'תודה, ההדמיה אושרה'}</h2>
+          <p className="mute">{stage === 'pre' ? 'השלב הבא: נציג Barstone יתאם איתכם מדידה. אחרי המדידה תקבלו קישור עם המידות הסופיות לאישור אחרון.' : 'קיבלנו את האישור, וההזמנה עוברת להכנה לייצור. נציג Barstone ימשיך איתכם.'}</p>
           <div className="sig-done"><img src={signed.sig} alt="חתימה" /><span>{signed.name} · {new Date(signed.at).toLocaleDateString('he-IL')}</span></div>
         </> : <>
-          <h2>מאשרים את ההדמיה?</h2>
-          <ul className="terms">{TERMS.map((t) => <li key={t}>{t}</li>)}</ul>
+          <h2>{stage === 'pre' ? 'מאשרים את העיצוב לפני המדידה?' : 'מאשרים את המידות הסופיות?'}</h2>
+          {data.prev && stage === 'final' && <div className="note">✓ אישרתם לפני המדידה ({data.prev.signer_name}, {new Date(data.prev.signed_at).toLocaleDateString('he-IL')}). עכשיו נשאר לאשר את המידות שנמדדו.</div>}
+          <ul className="terms">{TERMS[stage].map((t) => <li key={t}>{t}</li>)}</ul>
           <label className="field"><span>שם מלא</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></label>
           <label className="field"><span>הערה לנציג (לא חובה)</span><textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
           {trying && <div className="note">מוצג עכשיו דגם אחר. החתימה היא על הדגם שבהזמנה, ולכן קודם <button className="link" onClick={() => tryStone(origStone.current)}>חוזרים לדגם שלי</button>.</div>}
           {items.length > 0 && <div className="p-confirm">
-            <b>פרטים שנכנסים לייצור כמו שהם. מסמנים כל אחד:</b>
-            {items.map((x) => <label key={x.id} className="row chk"><input type="checkbox" checked={!!oks[x.id]} onChange={(e) => setOks({ ...oks, [x.id]: e.target.checked })} /><span><small>{x.title}</small>{x.text}</span></label>)}
+            <b>{stage === 'pre' ? 'מה מאשרים עכשיו. מסמנים כל אחד:' : 'פרטים שנכנסים לייצור כמו שהם. מסמנים כל אחד:'}</b>
+            {items.map((x) => <label key={x.id} className={`row chk ${x.already ? 'already' : ''}`}><input type="checkbox" checked={x.already || !!oks[x.id]} disabled={x.already} onChange={(e) => setOks({ ...oks, [x.id]: e.target.checked })} /><span><small>{x.title}{x.already ? ' · אושר לפני המדידה' : ''}</small>{x.text}</span></label>)}
           </div>}
           <SignaturePad onChange={setSig} />
-          <label className="row chk"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />קראתי ואני מאשר/ת את ההדמיה{changed ? ' ואת מיקום החלקים שבחרתי' : ''}</label>
+          <label className="row chk"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} />קראתי ואני מאשר/ת את {stage === 'pre' ? 'העיצוב' : 'ההדמיה והמידות'}{changed ? ' ואת מיקום החלקים שבחרתי' : ''}</label>
           <button className="btn primary big" disabled={!sig || !agree || !allOk || name.trim().length < 2 || busy || overlap || trying} onClick={sign}>{busy ? <span className="spin" /> : 'אישור וחתימה'}</button>
         </>}
       </section>

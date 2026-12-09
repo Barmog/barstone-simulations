@@ -468,3 +468,22 @@ describe('קנט לפי חלק וכיור בנוי', () => {
     const it2 = m.confirmItems(p); expect(it2.map((x) => x.title)).toEqual(['קנט (עיבוי)', 'כיור בנוי מהשיש']);
   });
 });
+
+describe('שני שלבי אישור', () => {
+  it('לפני המדידה: סוג הכיור בלי מידות; אחרי: עם מידות. קנט זהה בשניהם', async () => {
+    const m = await import('../src/core/model');
+    const p = m.fromTemplate('straight'); Object.assign(p.cutouts[0], { built: true, bowls: 'ls', bigSide: 'right' });
+    const pre = m.confirmItems(p, 'pre'), fin = m.confirmItems(p, 'final');
+    expect(pre[1].text).toBe('כיור בנוי כפול · תא גדול מימין ותא קטן · המידות ייקבעו במדידה');
+    expect(fin[1].text).toMatch(/רוחב כולל/);
+    expect(pre[0].text).toBe(fin[0].text);
+  });
+  it('שינוי בקנט או בסוג הכיור אחרי אישור לפני מדידה מתגלה; שינוי מידה בלבד לא', async () => {
+    const m = await import('../src/core/model');
+    const p = m.fromTemplate('straight'); p.cutouts[0].built = true;
+    const ok = m.confirmItems(p, 'pre').map((x) => x.text);
+    p.cutouts[0].w += 40; expect(m.changedSincePre(p, ok)).toEqual([]);
+    p.pieces[0].apronH = 150; expect(m.changedSincePre(p, ok)).toEqual(['קנט בגובה 15 ס"מ · ' + p.pieces[0].name]);
+    expect(m.changedSincePre(p, null)).toEqual([]);
+  });
+});

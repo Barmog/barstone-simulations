@@ -409,11 +409,29 @@ export function builtSinkText(c: Cutout): string {
   return `כיור בנוי כפול · תא גדול ${CM(big)} ס"מ מ${c.bigSide === 'right' ? 'ימין' : 'שמאל'}, תא קטן ${CM(small)} ס"מ · רוחב כולל ${CM(W)} ס"מ, עומק ${CM(D)} ס"מ${pol}`;
 }
 
-/** הפרטים שהלקוח מאשר במפורש בחתימה, אחד אחד: הקנט (גובה ואיפה) וכל כיור בנוי (סוג ומידה). */
-export function confirmItems(pr: Project): { id: string; title: string; text: string }[] {
+/** לפני המדידה הלקוח מאשר את סוג הכיור הבנוי בלבד; המידות נקבעות במדידה ונחתמות אחריה. */
+export function builtSinkTypeText(c: Cutout): string {
+  const pol = c.polished ? ' · מלוטש' : '', end = ' · המידות ייקבעו במדידה';
+  if (!c.bowls || c.bowls === 'single') return `כיור בנוי יחיד${pol}${end}`;
+  if (c.bowls === 'even') return `כיור בנוי כפול · שני תאים שווים${pol}${end}`;
+  return `כיור בנוי כפול · תא גדול מ${c.bigSide === 'right' ? 'ימין' : 'שמאל'} ותא קטן${pol}${end}`;
+}
+
+/** שני שלבי האישור של הלקוח: לפני המדידה (עיצוב, קנט, סוג הכיור) ואחרי המדידה (המידות הסופיות). */
+export type ShareStage = 'pre' | 'final';
+export const STAGE_HE: Record<ShareStage, string> = { pre: 'אישור לפני מדידה', final: 'אישור סופי אחרי מדידה' };
+
+/** הפרטים שהלקוח מאשר במפורש בחתימה, אחד אחד: הקנט (גובה ואיפה) וכל כיור בנוי (לפני המדידה הסוג, אחריה גם המידה). */
+export function confirmItems(pr: Project, stage: ShareStage = 'final'): { id: string; title: string; text: string }[] {
   const out = apronSummary(pr).map((a) => ({ id: `apron-${a.h}`, title: 'קנט (עיבוי)', text: `קנט בגובה ${a.h / 10} ס"מ · ${a.where.join(', ')}` }));
-  for (const c of pr.cutouts) if (c.kind === 'sink' && c.built) out.push({ id: `sink-${c.id}`, title: 'כיור בנוי מהשיש', text: builtSinkText(c) });
+  for (const c of pr.cutouts) if (c.kind === 'sink' && c.built) out.push({ id: `sink-${c.id}`, title: 'כיור בנוי מהשיש', text: stage === 'pre' ? builtSinkTypeText(c) : builtSinkText(c) });
   return out;
+}
+
+/** מה השתנה בהזמנה מאז שהלקוח אישר לפני המדידה (קנט או סוג כיור): הפריטים שהטקסט שלהם כבר לא זהה למה שנחתם. */
+export function changedSincePre(pr: Project, confirmed?: string[] | null): string[] {
+  if (!confirmed?.length) return [];
+  return confirmItems(pr, 'pre').filter((x) => !confirmed.includes(x.text)).map((x) => x.text);
 }
 
 /** גובה הקנט של חלק: הגובה שנקבע לו, או הגובה של ההזמנה. */
