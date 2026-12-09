@@ -7,7 +7,7 @@
 // · קנט: תוספת נפרדת לפי מטר אורך. כיור בנוי: תוספת. פתחים (כיור קנוי, כיריים, ברז): בלי תוספת.
 // · חלון בחיפוי: החיפוי מתחלק לפסים סביב החלון, וכל פס לפי הגובה שלו — הצדדים בגובה מלא, הפס מתחת לחלון ומעליו כל אחד לפי הגובה שלו.
 //   (חיפוי 250×160 עם חלון 100×80 ופס 40 מתחתיו: 1.5 מ' × 2.5 + 1 מ' × רגיל + 1 מ' × שליש/חצי לפי הפס העליון). פתח החלון נרשם כתוספת עבודה.
-import { PLINTH_H, Piece, Project, Side, fallReturns, isVertical, longIsX, pieceLen, pieceWid } from './model';
+import { apronOf, PLINTH_H, Piece, Project, Side, fallReturns, isVertical, longIsX, pieceLen, pieceWid } from './model';
 
 export function rmFactor(widthMm: number): number {
   if (widthMm <= 200) return 1 / 3;
@@ -63,10 +63,12 @@ export function runningMeters(p: Project): { rows: RmRow[]; total: number; extra
   const extras: Extra[] = [];
   // קנט לא נספר בצלע שיש עליה מפל (המפל הוא הסיום שלה)
   const wf = (q: Piece, sd: Side) => p.pieces.some((w) => w.kind === 'waterfall' && w.host === q.id && w.side === sd);
-  const apron = p.apronH > 0 ? p.pieces.reduce((s, q) => s + q.aprons.reduce((t, sd) => t + (wf(q, sd) ? 0 : sd === 'front' || sd === 'back' ? q.w : q.h), 0), 0) : 0;
+  // קנט לפי גובה: חלק יכול לקבל גובה משלו (למשל סינר באי), וכל גובה נספר בשורה נפרדת
+  const byH = new Map<number, number>(), addH = (h: number, len: number) => { if (h > 0 && len > 0) byH.set(h, (byH.get(h) || 0) + len); };
+  for (const q of p.pieces) addH(apronOf(p, q), q.aprons.reduce((t, sd) => t + (wf(q, sd) ? 0 : sd === 'front' || sd === 'back' ? q.w : q.h), 0));
   // פס עיבוי שסוגר את קצה המפל מול קנט: נספר כקנט, בגובה המפל
-  const rets = p.pieces.filter((q) => q.kind === 'waterfall').reduce((t, w) => t + fallReturns(p, w).length * (p.counterH - p.apronH), 0);
-  if (apron + rets) extras.push({ id: 'apron', name: `קנט ${p.apronH / 10} ס"מ`, qty: +((apron + rets) / 1000).toFixed(2), unit: 'מטר' });
+  for (const w of p.pieces.filter((q) => q.kind === 'waterfall')) { const A = apronOf(p, p.pieces.find((q) => q.id === w.host)); addH(A, fallReturns(p, w).length * (p.counterH - A)); }
+  [...byH.entries()].sort((a, b) => a[0] - b[0]).forEach(([h, len], i) => extras.push({ id: i ? `apron-${h}` : 'apron', name: `קנט ${h / 10} ס"מ`, qty: +(len / 1000).toFixed(2), unit: 'מטר' }));
   const built = p.cutouts.filter((c) => c.kind === 'sink' && c.built);
   if (built.length) extras.push({ id: 'built', name: 'כיור בנוי', qty: built.length, unit: built.length > 1 ? 'כיורים' : 'כיור' });
   const wins = p.cutouts.filter((c) => c.kind === 'window').length;

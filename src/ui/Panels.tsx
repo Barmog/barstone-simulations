@@ -4,7 +4,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { CABINETS, FAUCETS, FINISHES, FLOORS, GLASS, Swatch, WALLS, faucetById } from '../core/catalog';
 import { factorHe, runningMeters } from '../core/pricing';
 import { exportNestDxf } from '../core/dxf';
-import { SLAB, corners, newWindow, Attach, attachPiece, rotatePiece, reshape, fitKids, CORNER_HE, Corner, CUT_HE, Cutout, CutoutKind, KIND_HE, Piece, Project, SEAT_DEPTH, SIDE_HE, Side, UPPER_HE, UpperStyle, bounds, chairCount, cornerExt, setSplash, isVertical, letter, piece as mkPiece, pieceLen, sinkNet, uid, upperBottom } from '../core/model';
+import { apronOf, apronText, bowlWidths, BOWL_DIV, SLAB, corners, newWindow, Attach, attachPiece, rotatePiece, reshape, fitKids, CORNER_HE, Corner, CUT_HE, Cutout, CutoutKind, KIND_HE, Piece, Project, SEAT_DEPTH, SIDE_HE, Side, UPPER_HE, UpperStyle, bounds, chairCount, cornerExt, setSplash, isVertical, letter, piece as mkPiece, pieceLen, sinkNet, uid, upperBottom } from '../core/model';
 import { upgrades } from '../core/upgrades';
 import { NestResult, nest as nestOf } from '../core/nesting';
 import { approvalHash } from '../core/approval';
@@ -303,7 +303,7 @@ export function LeftPanel() {
         <div className="metric"><small>לוחות</small><b>{m?.slabs ?? 0}</b></div><div className="metric"><small>מטר רץ</small><b>{rm.total.toFixed(2)}</b></div>
         <div className="metric"><small>חלקים</small><b>{project.pieces.length}</b></div><div className="metric"><small>לבדיקה</small><b>{errors + warns}</b></div>
       </div>
-      <div className="mute" style={{ fontSize: 13 }}>{stoneLabel(stone)} · {project.thickness} מ"מ · {project.apronH ? `קנט ${project.apronH} מ"מ` : 'בלי קנט'}</div>
+      <div className="mute" style={{ fontSize: 13 }}>{stoneLabel(stone)} · {project.thickness} מ"מ · {apronText(project) ? `קנט ${apronText(project)}` : 'בלי קנט'}</div>
     </section>
     <SummaryJoints project={project} />
     {project.pieces.some((q) => q.kind === 'splash') && <section><span className="cap">חיפוי קיר</span><ElevButton label="מבט חזית: חתיכות החיפוי, חיבורים וחלונות" /></section>}
@@ -355,6 +355,7 @@ function Inspector() {
         {!vert && <>
           {p.kind === 'counter' && <div className="field"><span>הצד שצמוד לקיר</span><div className="chips">{SIDES.map((s) => <button key={s} className={`chip ${p.wall === s ? 'on' : ''}`} onClick={() => up({ wall: p.wall === s ? undefined : s })}>{SIDE_HE[s]}</button>)}</div></div>}
           <div className="field"><span>קנט בצדדים</span><div className="chips">{SIDES.map((s) => <button key={s} className={`chip ${p.aprons.includes(s) ? 'on' : ''}`} onClick={() => up({ aprons: p.aprons.includes(s) ? p.aprons.filter((x) => x !== s) : [...p.aprons, s] })}>{SIDE_HE[s]}</button>)}</div></div>
+          {p.aprons.length > 0 && <div className="field"><span>גובה הקנט בחלק הזה{p.apronH != null ? '' : ` · כמו בהזמנה (${project.apronH / 10} ס"מ)`}</span><div className="chips"><button className={`chip ${p.apronH == null ? 'on' : ''}`} onClick={() => up({ apronH: undefined })}>כמו בהזמנה</button>{[30, 40, 60, 80, 100, 150].map((t) => <button key={t} className={`chip ${p.apronH === t ? 'on' : ''}`} onClick={() => up({ apronH: t })}>{t / 10}</button>)}</div><small className="mute">בס"מ. קנט גבוה (סינר) הוא למשל 15. הלקוח מאשר את הגובה לפני המדידה.</small></div>}
         </>}
         {!vert && (() => {
           const horiz = p.w >= p.h, add = (w: Attach) => { let nid = ''; apply((pr) => { const r = attachPiece(pr, p.id, w); if (!r) return pr; nid = r.id; return r.project; }); if (nid) useStore.getState().select({ type: 'piece', id: nid }); };
@@ -435,8 +436,10 @@ function Inspector() {
         <div className="field"><span>סוג הכיור</span><div className="seg"><button className={!c.built ? 'on' : ''} onClick={() => up({ built: false })}>כיור קנוי</button><button className={c.built ? 'on' : ''} onClick={() => up({ built: true, mount: 'under' })}>בנוי מאבן</button></div></div>
         <div className="field"><span>רוחב ארון הכיור</span><div className="chips">{[600, 700, 800, 900].map((w) => <button key={w} className={`chip ${c.cabinet === w ? 'on' : ''}`} onClick={() => { const n = sinkNet(w, !!c.built, project.thickness), nw = Math.min(n.w, host.w - 120); up({ cabinet: w, w: nw, h: Math.min(n.h, host.h - 100), x: cl(c.x + (c.w - nw) / 2, host.w - nw) }); }}>{w / 10}</button>)}</div></div>
         <div className="field"><span>קערות</span><div className="chips">{([['single', 'אחת'], ['even', 'כפול חצי־חצי'], ['ls', 'כפול גדול + קטן']] as const).map(([k, v]) => <button key={k} className={`chip ${(c.bowls || 'single') === k ? 'on' : ''}`} onClick={() => up({ bowls: k })}>{v}</button>)}</div></div>
+        {c.bowls === 'ls' && (() => { const W = Math.max(c.w, c.h), b = bowlWidths(c), big = Math.max(...b); return <div className="field"><span>התא הגדול · כשעומדים מול הכיור</span><div className="grid2"><div className="seg">{([['left', 'משמאל'], ['right', 'מימין']] as const).map(([k, v]) => <button key={k} className={(c.bigSide || 'left') === k ? 'on' : ''} onClick={() => up({ bigSide: k })}>{v}</button>)}</div><Num label="רוחב התא הגדול" value={big} min={10} onChange={(v) => up({ bigW: Math.max(100, Math.min(W - BOWL_DIV - 100, v)) })} /></div><small className="mute">התא הקטן: {cm(Math.min(...b))} ס"מ · מחיצה {BOWL_DIV / 10} ס"מ</small></div>; })()}
+        {c.built && project.stoneId === 'custom' && <div className="field"><span>שיש טבעי · הכיור בגרונג</span><div className="chips"><button className={`chip ${c.polished ? 'on' : ''}`} onClick={() => up({ polished: !c.polished })}>ליטוש הכיור (תוספת 2,000 ₪ ללקוח)</button></div></div>}
         {c.built && <div className="chips"><button className={`chip ${c.drainCover ? 'on' : ''}`} onClick={() => up({ drainCover: !c.drainCover })}>ונטיל מאבן (מכסה ניקוז)</button><button className="chip" onClick={() => dispatchEvent(new CustomEvent('bs-focus-sink', { detail: c.id }))}>זום לכיור בהדמיה</button></div>}
-        <div className="note">נטו משוער: <span className="mono">{cm(c.w)}×{cm(c.h)}</span> ס"מ{c.bowls === 'even' ? ` · כל קערה כ-${cm((c.w - 14) / 2)}` : c.bowls === 'ls' ? ` · כ-${cm(c.w * 0.6 - 7)} + ${cm(c.w * 0.4 - 7)}` : ''}{c.cabinet ? ` · ארון ${c.cabinet / 10}` : ''}. {c.built ? 'כיור בנוי בהתקנה תחתונה: ארבע דפנות ותחתית נחתכות מהלוח ונכנסות לנסטינג.' : 'פלוס־מינוס, תלוי בדגם הכיור.'}</div>
+        <div className="note">נטו משוער: <span className="mono">{cm(c.w)}×{cm(c.h)}</span> ס"מ{c.bowls && c.bowls !== 'single' ? ` · תאים ${bowlWidths(c).map((x) => cm(x)).join(' + ')}` : ''}{c.cabinet ? ` · ארון ${c.cabinet / 10}` : ''}. {c.built ? 'כיור בנוי בהתקנה תחתונה: ארבע דפנות ותחתית נחתכות מהלוח ונכנסות לנסטינג.' : 'פלוס־מינוס, תלוי בדגם הכיור.'}</div>
       </>}
       {c.kind === 'faucet' && <div className="mute" style={{ fontSize: 12.5 }}>בשדה "דגם" אפשר לרשום את הברז (למשל ברז מערכת מים 3 דרכים).</div>}
       {c.kind === 'sink' && <div className="field"><span>התקנה</span><div className="seg">{([['under', 'תחתונה'], ['flush', 'שטוחה'], ['top', 'עליונה']] as const).map(([k, v]) => <button key={k} className={c.mount === k ? 'on' : ''} onClick={() => up({ mount: k })}>{v}</button>)}</div></div>}

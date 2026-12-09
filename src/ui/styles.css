@@ -455,3 +455,5 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border-radius: 5px; backgrou
 .tour-medal { width: 64px; height: 64px; border-radius: 50%; background: #2E7D4F; color: #fff; font-size: 32px; display: grid; place-items: center; animation: tour-pop .6s cubic-bezier(.2,1.6,.4,1); }
 .tour-confetti { position: fixed; inset: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .tour-ring, .tour-hello, .steps button.done i, .tour-check.on, .tour-medal { animation: none; } }
+.p-confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: rgba(201,164,106,.12); border: 1px solid rgba(201,164,106,.45); font-size: 14px; }
+.p-confirm .chk span { display: flex; flex-direction: column; } .p-confirm .chk small { color: var(--ink2); font-size: 12px; }

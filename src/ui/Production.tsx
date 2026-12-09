@@ -1,6 +1,6 @@
 // טופס ייצור: מה שהמפעל צריך אחרי שההדמיה אושרה במדידה — רשימת חיתוך, חיבורים, ומיקום כל חלק על הלוח.
 import { useEffect, useState } from 'react';
-import { CUT_HE, Piece, Project, SIDE_HE, Side, corners, hostEdge, isVertical, letter, longIsX, pieceLen, splashParts, splashPieces } from '../core/model';
+import { apronOf, CUT_HE, Piece, Project, SIDE_HE, Side, corners, hostEdge, isVertical, letter, longIsX, pieceLen, splashParts, splashPieces } from '../core/model';
 import type { Focus } from './render';
 import type { Finish } from '../data/lucente';
 import { NestResult, isBody, plTurn } from '../core/nesting';
@@ -57,7 +57,7 @@ export function CutList({ project, nest, stoneName }: { project: Project; nest: 
   const segs = (p: Piece) => (partsOf(p).length > 1 ? partsOf(p).length : (nest?.joints || []).filter((j) => j.pieceId === p.id).length + 1);
   return (
     <table className="parts"><thead><tr><th>#</th><th>חלק</th><th>אורך × רוחב (מ"מ)</th><th>מקטעים</th><th>קנט</th><th>פתחים (מ"מ, מיקום מהפינה)</th><th>גיד</th><th>הערות</th></tr></thead><tbody>
-      {project.pieces.map((p, i) => { const cuts = project.cutouts.filter((c) => c.pieceId === p.id), ap = !isVertical(p) && p.aprons.length && project.apronH ? project.apronH : 0; return (
+      {project.pieces.map((p, i) => { const cuts = project.cutouts.filter((c) => c.pieceId === p.id), ap = !isVertical(p) && p.aprons.length ? Math.max(0, apronOf(project, p)) : 0; return (
         <tr key={p.id}><td><b className="mono">{letter(i)}</b></td><td>{p.name}</td><td className="mono">{mm(p.w)} × {mm(p.h)}</td><td className="mono">{segs(p)}</td>
           <td>{ap ? `גרונג ${ap} · ${p.aprons.map((s) => SIDE_HE[s]).join(', ')}` : isVertical(p) ? '—' : 'ישר'}</td>
           <td>{cuts.map((c) => `${c.name || CUT_HE[c.kind]}${c.built ? ' בנוי' : ''} ${c.round ? `Ø${mm(c.w)}` : `${mm(c.w)}×${mm(c.h)}`} @ ${mm(c.x)},${mm(c.y)}`).join(' · ') || '—'}</td>

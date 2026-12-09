@@ -88,7 +88,8 @@ let pass = 0, fail = 0; const ok = (name, cond, extra = '') => { cond ? pass++ :
   const overlapNote = await c.locator('.p-card .note.err').count();
   await c.locator('.p-sign input.input').fill('ישראל ישראלי'); const pad = c.locator('.sigpad canvas'); await pad.scrollIntoViewIfNeeded(); const pb = await pad.boundingBox();
   await c.mouse.move(pb.x + 30, pb.y + 40); await c.mouse.down(); for (let i = 0; i < 12; i++) await c.mouse.move(pb.x + 30 + i * 18, pb.y + 40 + (i % 2 ? 25 : -10)); await c.mouse.up();
-  await c.locator('.p-sign .chk input').check(); await c.waitForTimeout(300);
+  const chks = c.locator('.p-sign input[type=checkbox]'), nchk = await chks.count(); await chks.nth(nchk - 1).check(); await c.waitForTimeout(300);
+  if (nchk > 1) { ok('לקוח: בלי לסמן קנט וכיור בנוי החתימה חסומה', await c.locator('.p-sign button.big').isDisabled(), `${nchk - 1} פרטים`); for (let i = 0; i < nchk - 1; i++) await chks.nth(i).check(); await c.waitForTimeout(300); }
   if (overlapNote) { await c.click('text=חזרה למיקום שהצענו'); await c.waitForTimeout(600); }
   ok('לקוח: כפתור החתימה פעיל', !(await c.locator('.p-sign button.big').isDisabled()));
   await c.locator('.p-sign button.big').click(); await c.waitForTimeout(2500);

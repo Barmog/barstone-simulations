@@ -434,3 +434,37 @@ it('מספור חתיכות החיפוי זהה בכל מקום: מבט חזית
   const dxf = exportNestDxf(nest(p).slabs, p), tagL = String.fromCharCode(65 + p.pieces.indexOf(sp));
   for (const r of ps) expect(dxf).toContain(`${tagL}${r.n} ${Math.round(r.w)}x${Math.round(r.h)}`);
 });
+
+describe('קנט לפי חלק וכיור בנוי', () => {
+  it('קנט בגובה שונה באי: שורה נפרדת במטר רץ, והפס בלוח בגובה הנכון', async () => {
+    const m = await import('../src/core/model'), { nest } = await import('../src/core/nesting'), { runningMeters } = await import('../src/core/pricing');
+    const p = m.fromTemplate('island'), i = p.pieces.find((q) => q.kind === 'island')!; i.apronH = 150;
+    expect(m.apronSummary(p).map((a) => a.h)).toEqual([40, 150]);
+    const ex = runningMeters(p).extras.filter((x) => x.id.startsWith('apron'));
+    expect(ex.map((x) => x.name)).toEqual(['קנט 4 ס"מ', 'קנט 15 ס"מ']);
+    const n = nest(p), strips = n.slabs.flatMap((s) => s.placements).filter((pl) => pl.pieceId === i.id).flatMap((pl) => pl.strips || []);
+    expect(strips.length).toBeGreaterThan(0);
+    for (const st of strips) expect(Math.min(st.rect.w, st.rect.h)).toBe(150);
+    expect(n.overlaps.length).toBe(0);
+  });
+  it('כיור כפול גדול + קטן: מידות התאים, הצד, והטקסט שהלקוח חותם עליו', async () => {
+    const m = await import('../src/core/model');
+    const c: any = { id: 'c1', pieceId: 'p', kind: 'sink', x: 0, y: 0, w: 800, h: 400, built: true, bowls: 'ls', bigW: 450, bigSide: 'right' };
+    expect(m.bowlWidths(c)).toEqual([336, 450]);
+    expect(m.bowlSplit(c, null)).toBeCloseTo((336 + 7) / 800, 5);
+    expect(m.builtSinkText(c)).toContain('תא גדול 45 ס"מ מימין');
+    expect(m.builtSinkText({ ...c, bowls: 'single' })).toContain('יחיד · רוחב 80 ס"מ');
+    expect(m.bowlWidths({ ...c, bowls: 'even' })).toEqual([393, 393]);
+  });
+  it('אישורים קיימים לא מתבטלים: טביעת האצבע משתנה רק כשמשתמשים בשדות החדשים', async () => {
+    const m = await import('../src/core/model'), { approvalHash } = await import('../src/core/approval');
+    const p = m.fromTemplate('straight'), h0 = approvalHash(p);
+    expect(approvalHash(JSON.parse(JSON.stringify(p)))).toBe(h0);
+    p.pieces[0].apronH = 60; expect(approvalHash(p)).not.toBe(h0);
+  });
+  it('הלקוח מאשר קנט וכל כיור בנוי בנפרד', async () => {
+    const m = await import('../src/core/model');
+    const p = m.fromTemplate('straight'); p.cutouts[0].built = true;
+    const it2 = m.confirmItems(p); expect(it2.map((x) => x.title)).toEqual(['קנט (עיבוי)', 'כיור בנוי מהשיש']);
+  });
+});
