@@ -457,18 +457,3 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border-radius: 5px; backgrou
 @media (prefers-reduced-motion: reduce) { .tour-ring, .tour-hello, .steps button.done i, .tour-check.on, .tour-medal { animation: none; } }
 .p-confirm { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: rgba(201,164,106,.12); border: 1px solid rgba(201,164,106,.45); font-size: 14px; }
 .p-confirm .chk span { display: flex; flex-direction: column; } .p-confirm .chk small { color: var(--ink2); font-size: 12px; }
-
-/* שני שלבי האישור: לפני מדידה ואחריה */
-.stages { display: flex; flex-direction: column; gap: 12px; }
-.stagebox { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; border: 1px solid rgba(27,26,24,.1); background: rgba(255,255,255,.6); }
-.stagebox.done { border-color: #b9dcc5; background: #f3faf5; }
-.stagehead { display: flex; gap: 12px; align-items: flex-start; } .stagehead > div { display: flex; flex-direction: column; gap: 2px; } .stagehead small { color: var(--mute); font-size: 13px; line-height: 1.45; }
-.stagehead i { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 700; background: var(--ink, #1b1a18); color: #fff; }
-.stagebox.done .stagehead i { background: #1d6b3b; }
-.p-steps { list-style: none; margin: 10px 0 4px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.p-steps li { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; padding: 8px 10px; border-radius: 12px; background: rgba(27,26,24,.05); color: var(--mute); font-weight: 600; font-size: 14px; }
-.p-steps li small { grid-column: 2; font-weight: 400; font-size: 12px; }
-.p-steps li i { grid-row: span 2; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; background: rgba(27,26,24,.12); color: var(--mute); font-size: 13px; }
-.p-steps li.cur { background: rgba(201,164,106,.16); color: var(--ink, #1b1a18); } .p-steps li.cur i { background: #c9a46a; color: #fff; }
-.p-steps li.on { background: #e5f3ea; color: #1d6b3b; } .p-steps li.on i { background: #1d6b3b; color: #fff; }
-.p-confirm .chk.already { opacity: .75; }

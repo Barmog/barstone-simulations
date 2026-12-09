@@ -97,10 +97,10 @@ export function Stamp({ approval, valid }: { approval?: Approval | null; valid: 
 }
 
 /** אישור אחרי מדידה: בדיקות חוסמות, שם המאשר, והצהרה שהמידות אומתו בשטח. */
-export function ApprovePanel({ issues, nest, approval, valid, signedBy, sinkUnsigned, defaultName, busy, onApprove, onRevoke }: { issues: Issue[]; nest: NestResult | null; approval?: Approval | null; valid: boolean; signedBy?: string | null; sinkUnsigned?: boolean; defaultName: string; busy: boolean; onApprove: (by: string, note: string) => void; onRevoke: () => void }) {
+export function ApprovePanel({ issues, nest, approval, valid, signedBy, defaultName, busy, onApprove, onRevoke }: { issues: Issue[]; nest: NestResult | null; approval?: Approval | null; valid: boolean; signedBy?: string | null; defaultName: string; busy: boolean; onApprove: (by: string, note: string) => void; onRevoke: () => void }) {
   const [by, setBy] = useState(defaultName), [note, setNote] = useState(''), [sure, setSure] = useState(false);
   const errors = issues.filter((i) => i.level === 'error'), warns = issues.filter((i) => i.level === 'warn');
-  const blocks = [...errors.map((e) => e.title), ...(nest?.overlaps.length ? ['חלקים חופפים או חורגים מהלוח בפריסה'] : []), ...(nest?.unplaced.length ? [`${nest.unplaced.length} חלקים לא נכנסים ללוח`] : []), ...(sinkUnsigned ? ['יש כיור בנוי, והלקוח עוד לא חתם על המידות הסופיות (שלב 2)'] : [])];
+  const blocks = [...errors.map((e) => e.title), ...(nest?.overlaps.length ? ['חלקים חופפים או חורגים מהלוח בפריסה'] : []), ...(nest?.unplaced.length ? [`${nest.unplaced.length} חלקים לא נכנסים ללוח`] : [])];
   if (approval && valid) return (
     <div className="approve ok noprint"><div><b>✓ ההזמנה מאושרת לייצור</b><p>אושרה אחרי מדידה על ידי {approval.by}, {when(approval.at)}.{approval.note ? ` הערה: ${approval.note}` : ''} כל שינוי במידות, בחיבורים או בפריסה יבטל את האישור.</p></div><button className="link" disabled={busy} onClick={onRevoke}>ביטול האישור</button></div>
   );
@@ -110,7 +110,7 @@ export function ApprovePanel({ issues, nest, approval, valid, signedBy, sinkUnsi
       <ul>
         <li className={blocks.length ? 'bad' : 'good'}>{blocks.length ? `חוסם: ${blocks.join(' · ')}` : 'אין שגיאות בבדיקה, וכל החלקים נכנסים ללוחות'}</li>
         {!!warns.length && <li className="warn">{warns.length} התראות לבדיקה (לא חוסם): {warns.slice(0, 3).map((w) => w.title).join(' · ')}{warns.length > 3 ? '…' : ''}</li>}
-        {!sinkUnsigned && <li className={signedBy ? 'good' : 'warn'}>{signedBy ? `הלקוח אישר את ההדמיה בחתימה (${signedBy})` : 'הלקוח עוד לא חתם על ההדמיה (לא חוסם)'}</li>}
+        <li className={signedBy ? 'good' : 'warn'}>{signedBy ? `הלקוח אישר את ההדמיה בחתימה (${signedBy})` : 'הלקוח עוד לא חתם על ההדמיה (לא חוסם)'}</li>
       </ul>
       <div className="row" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <label className="field" style={{ flex: '1 1 180px' }}>שם המאשר<input className="input" value={by} onChange={(e) => setBy(e.target.value)} /></label>

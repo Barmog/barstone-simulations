@@ -63,7 +63,7 @@ let pass = 0, fail = 0; const ok = (name, cond, extra = '') => { cond ? pass++ :
   ok('מסמך ללקוח: כל התמונות נטענו', await p.locator('.a3 .ph').count() === 0, `${await p.locator('.a3 img').count()} תמונות`);
 
   // --- קישור ללקוח ---
-  await p.click('text=שליחה ללקוח'); await p.waitForTimeout(500); await p.click('text=יצירת קישור · אישור סופי אחרי מדידה'); await p.waitForTimeout(1200);
+  await p.click('text=שליחה ללקוח'); await p.waitForTimeout(500); await p.click('text=יצירת קישור ללקוח'); await p.waitForTimeout(1200);
   const token = await p.evaluate(() => JSON.parse(localStorage.getItem('bs.shares') || '[]')[0]?.token); ok('קישור ללקוח נוצר', !!token); await p.keyboard.press('Escape');
 
   // --- טופס ייצור ואישור ---

@@ -152,7 +152,7 @@ export function Doc({ id }: { id: string }) {
         <button className="btn primary" disabled={!ready || !!busy || (prod && !approved)} title={prod && !approved ? 'הטופס יוצא רק אחרי אישור' : undefined} onClick={() => exportPdf(false)}>{busy === 'pdf' ? <span className="spin" /> : <Icon.download />}<span>{ready ? 'הורדת PDF' : 'מכין הדמיות…'}</span></button>
       </header>
       {share && <ShareModal orderId={id} title={order.title} phone={customer?.phone} onClose={() => { setShare(false); reloadShares(); }} />}
-      {prod && <ApprovePanel key={`${order.approval?.at}-${me}`} issues={issues} nest={nest} approval={order.approval} valid={approved} signedBy={signed?.signer_name} sinkUnsigned={!signed?.signed_at && project.cutouts.some((c) => c.kind === 'sink' && c.built)} defaultName={me} busy={busy === 'approve'} onApprove={approve} onRevoke={revoke} />}
+      {prod && <ApprovePanel key={`${order.approval?.at}-${me}`} issues={issues} nest={nest} approval={order.approval} valid={approved} signedBy={signed?.signer_name} defaultName={me} busy={busy === 'approve'} onApprove={approve} onRevoke={revoke} />}
       {prod && <main className="book" ref={book} style={{ ['--z' as string]: zoom }}>
         {page('טופס ייצור · רשימת חיתוך', <>
           <div className="prodhead">

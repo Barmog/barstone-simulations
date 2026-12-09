@@ -43,13 +43,10 @@ Deno.serve(async (req) => {
     if (body.mode === "get") {
       const { data: cust } = await db.from("customers").select("name,address").eq("id", order.customer_id).maybeSingle();
       if (!share.viewed_at) await db.from("order_shares").update({ viewed_at: new Date().toISOString() }).eq("token", token);
-      // בשלב הסופי: מה שהלקוח כבר אישר לפני המדידה (כדי לא לבקש ממנו לסמן שוב את מה שלא השתנה)
-      const { data: pre } = share.stage === "pre" ? { data: null } : await db.from("order_shares").select("signed_at,signer_name,confirmed").eq("order_id", order.id).eq("stage", "pre").not("signed_at", "is", null).order("signed_at", { ascending: false }).limit(1).maybeSingle();
       return json({
         order: { id: order.id, title: order.title, order_no: order.order_no, status: order.status, project: share.signed_at && share.layout ? { ...order.project, manual: share.layout } : order.project, updated_at: order.updated_at },
         customer: { name: cust?.name || "", address: cust?.address || "" },
-        share: { signed_at: share.signed_at, signer_name: share.signer_name, signature: share.signature, expires_at: share.expires_at, stage: share.stage || "final" },
-        prev: pre || null,
+        share: { signed_at: share.signed_at, signer_name: share.signer_name, signature: share.signature, expires_at: share.expires_at },
       });
     }
     if (body.mode === "sign") {
@@ -71,11 +68,8 @@ Deno.serve(async (req) => {
       if (e1) throw e1;
       if (!upd?.length) return json({ error: "ההדמיה כבר אושרה." }, 409);
       const project = changed ? { ...order.project, manual } : order.project;
-      // אישור לפני המדידה לא מעביר את ההזמנה ל"אושר" ולא מעדכן את Odoo — רק האישור הסופי
-      const final = share.stage !== "pre";
-      const { error: e2 } = await db.from("orders").update(final ? { status: "approved", project } : { project }).eq("id", order.id);
+      const { error: e2 } = await db.from("orders").update({ status: "approved", project }).eq("id", order.id);
       if (e2) throw e2;
-      if (!final) return json({ ok: true, signed_at: now });
       // ההזמנה ב-Odoo מתעדכנת מיד ("הלקוח אישר"), כדי שאיציק והצוות יראו את זה בלי לחכות. תקלה כאן לא מבטלת את החתימה.
       if (order.odoo_id) {
         try {
