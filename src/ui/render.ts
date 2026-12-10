@@ -5,12 +5,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Project } from '../core/model';
 import { NestResult } from '../core/nesting';
 import { Built, buildKitchen, disposeGroup } from './scene';
 import { loadTex } from './View3D';
-import { DAY, addLook } from './look';
+import { DAY, EVENING_EXPOSURE, TONE, addLook, envMap } from './look';
 
 export type ViewName = 'hero' | 'left' | 'front' | 'right' | 'top' | 'sink';
 const KELVIN: Record<number, number> = { 3000: 0xffb46b, 4000: 0xffdcb4, 6000: 0xdfeaff };
@@ -24,14 +23,14 @@ async function stage(project: Project, nest: NestResult | null, stoneUrl: string
   let renderer: THREE.WebGLRenderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }); } catch { return null; }
   renderer.setPixelRatio(1); renderer.setSize(W, H, false);
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = project.light === 'evening' ? 1.15 : DAY.exposure; renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = TONE; renderer.toneMappingExposure = project.light === 'evening' ? EVENING_EXPOSURE : DAY.exposure; renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene(); scene.background = new THREE.Color(DAY.bg);
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = DAY.env;
+  const pm = new THREE.PMREMGenerator(renderer); scene.environment = envMap(pm); scene.environmentIntensity = DAY.env;
   scene.add(new THREE.HemisphereLight(0xffffff, 0xd8cbb6, DAY.hemi));
   const tex = await loadTex(stoneUrl).catch(() => null);
   const b = buildKitchen(project, nest, tex, finish); scene.add(b.group);
-  const sun = new THREE.DirectionalLight(DAY.sunColor, DAY.sun); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02; sun.shadow.radius = 5;
+  const sun = new THREE.DirectionalLight(DAY.sunColor, DAY.sun); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02; sun.shadow.radius = DAY.shadowRadius;
   sun.position.set(b.center.x + DAY.sunPos[0], DAY.sunPos[1], b.center.z + DAY.sunPos[2]); sun.target.position.copy(b.center); scene.add(sun, sun.target);
   const r = b.radius + 1.6, sc = sun.shadow.camera; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.5; sc.far = 22; sc.updateProjectionMatrix();
   const color = KELVIN[project.kelvin || 4000];

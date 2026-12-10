@@ -58,6 +58,17 @@ function outdoor(): THREE.CanvasTexture {
   outdoorTex = new THREE.CanvasTexture(c); outdoorTex.colorSpace = THREE.SRGBColorSpace; return outdoorTex;
 }
 
+/** טיח: רעש עדין מאוד בגוון הקיר, כדי שהקיר לא ייראה כמו משטח מחשב אחיד. 128px, משותף לכל הקירות. */
+let plasterTex: THREE.CanvasTexture | null = null;
+function plaster(): THREE.CanvasTexture {
+  if (plasterTex) return plasterTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!, img = g.createImageData(128, 128);
+  const rnd = (n: number) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+  for (let i = 0; i < 128 * 128; i++) { const x = i % 128, y = (i / 128) | 0, v = 244 + (rnd(i) - 0.5) * 7 + Math.sin(x * 0.11 + Math.sin(y * 0.07) * 2) * 1.5; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  plasterTex = new THREE.CanvasTexture(c); plasterTex.colorSpace = THREE.SRGBColorSpace; plasterTex.wrapS = plasterTex.wrapT = THREE.RepeatWrapping; plasterTex.repeat.set(7, 4); return plasterTex;
+}
+
 export interface Built { group: THREE.Group; center: THREE.Vector3; radius: number; lamps: THREE.Vector3[]; sinks: THREE.Vector3[] }
 
 /** r פחות c: עד ארבעה מלבנים (לפתח שחיבור עובר דרכו). */
@@ -70,10 +81,11 @@ function subtract(r: Rect, c: Rect): Rect[] {
 export function buildKitchen(project: Project, nest: NestResult | null, stoneTex: THREE.Texture | null, finish: Finish = 'polished'): Built {
   const group = new THREE.Group(), H = project.counterH, T = project.thickness;
   // גימור האבן: מבריק = השתקפות חדה של החדר; מט = פיזור רך; סטרקצ׳ר = מרקם עדין מתוך הגיד עצמו
-  const FIN = { polished: { roughness: 0.07, clearcoat: 1, clearcoatRoughness: 0.035, envMapIntensity: 1.15 }, matte: { roughness: 0.58, clearcoat: 0, clearcoatRoughness: 1, envMapIntensity: 0.8 }, structure: { roughness: 0.72, clearcoat: 0, clearcoatRoughness: 1, envMapIntensity: 0.7 } }[finish];
+  // מבריק: שכבת ברק חדה מעל בסיס מעט רך (כמו פורצלן מלוטש — רואים בו את החלון והמנורות); מט: ברק רך ומפוזר ולא "גיר"
+  const FIN = { polished: { roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.2 }, matte: { roughness: 0.5, clearcoat: 0, clearcoatRoughness: 1, envMapIntensity: 0.95, specularIntensity: 0.7 }, structure: { roughness: 0.68, clearcoat: 0, clearcoatRoughness: 1, envMapIntensity: 0.8, specularIntensity: 0.6 } }[finish];
   const stone = new THREE.MeshPhysicalMaterial({ map: stoneTex, color: stoneTex ? 0xffffff : 0xe6e1d8, ...FIN, ...(finish === 'structure' && stoneTex ? { bumpMap: stoneTex, bumpScale: 2.2 } : {}) });
   // חזיתות מבריקות (לכה): השתקפות חדה עם שכבת ברק; אחרת מט
-  const gloss = project.cabinetGloss ? { roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.1 } : { roughness: 0.62 };
+  const gloss = project.cabinetGloss ? { roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.1 } : { roughness: 0.5, clearcoat: 0.18, clearcoatRoughness: 0.42, envMapIntensity: 0.9 }; // מט: לכה סאטן, עם ברק רך
   const cab = new THREE.MeshPhysicalMaterial({ color: project.cabinetColor, ...gloss });
   const cabX = project.xray ? new THREE.MeshPhysicalMaterial({ color: project.cabinetColor, ...gloss, transparent: true, opacity: 0.18, depthWrite: false }) : cab;
   const upColor = project.upperColor || project.cabinetColor, upStyle = project.upperStyle || 'doors';
@@ -82,9 +94,9 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   const sinks: THREE.Vector3[] = [];
   const lamps: THREE.Vector3[] = [], seam = new THREE.MeshBasicMaterial({ color: 0x3a342c, transparent: true, opacity: 0.55 });
   const mirror = project.bookmatch === 'yes';
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1f1e1c, roughness: 0.5, metalness: 0.3 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1f1e1c, roughness: 0.38, metalness: 0.55 });
   const steel = new THREE.MeshStandardMaterial({ color: 0xc3c7cc, roughness: 0.28, metalness: 0.95 });
-  const wallMat = new THREE.MeshStandardMaterial({ color: project.wallColor || '#f4f2ee', roughness: 0.96 });
+  const wallMat = new THREE.MeshStandardMaterial({ color: project.wallColor || '#f4f2ee', map: plaster(), roughness: 0.92 });
   const flat = project.pieces.filter((p) => !isVertical(p)), byId = new Map(project.pieces.map((p) => [p.id, p]));
   const plsOf = (id: string) => (nest?.slabs.flatMap((s) => s.placements) || []).filter((pl) => pl.pieceId === id && isBody(pl));
 
@@ -534,7 +546,9 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   const xs = flat.flatMap((p) => [p.x, p.x + p.w]), zs = flat.flatMap((p) => [p.y, p.y + p.h]);
   const bx0 = Math.min(0, ...xs), bx1 = Math.max(1000, ...xs), bz0 = Math.min(0, ...zs), bz1 = Math.max(600, ...zs);
   const center = new THREE.Vector3(((bx0 + bx1) / 2) * S, 0.75, ((bz0 + bz1) / 2) * S), radius = (Math.hypot(bx1 - bx0, bz1 - bz0) / 2) * S;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ map: floorTexture(project.floor), roughness: floorById(project.floor).type === 'plank' ? 0.46 : 0.3, envMapIntensity: 0.75 }));
+  // רצפה: אותו ציור משמש גם כמפת בליטות — מישקים בין לוחות / אריחים שקועים מעט וסיבי העץ מורגשים באור
+  const fmap = floorTexture(project.floor), plank = floorById(project.floor).type === 'plank';
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ map: fmap, bumpMap: fmap, bumpScale: plank ? 1.4 : 0.8, roughness: plank ? 0.5 : 0.32, envMapIntensity: 0.85 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(center.x, 0, center.z); floor.receiveShadow = true; group.add(floor);
   return { group, center, radius, lamps, sinks };
 }
