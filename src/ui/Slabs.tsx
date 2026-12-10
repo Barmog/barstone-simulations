@@ -1,11 +1,31 @@
 // תצוגת הנסטינג: כל לוח עם תמונת האבן האמיתית, החלקים שנחתכים ממנו ופסי הקנט.
 // אפשר לגרור חלק על הלוח, לסובב אותו ולהעביר אותו ללוח אחר — שאר החלקים מסתדרים סביבו.
 import { useRef, useState } from 'react';
-import { letter } from '../core/model';
-import { Placement, isBody, localToSlab, plTurn, segLocal } from '../core/nesting';
+import { Project, corners, letter } from '../core/model';
+import { NestResult, Placement, isBody, localToSlab, plTurn, segLocal } from '../core/nesting';
 import { splashParts, splashPieces } from '../core/model';
 import { useStore } from '../store';
 import { useStone } from './util';
+
+/** night-corner: מצב הגיד בפינות L — שורה קצרה לכל פינה; בעריכה גם הבחירה כשהרצף מוסיף לוח. */
+export function CornerNote({ project, nest, edit, onApply, only }: { project: Project; nest: NestResult | null; edit?: boolean; onApply?: (fn: (p: Project) => Project) => void; only?: 'on' }) {
+  const list = (nest?.corners || []).filter((c) => (only ? c.status === only : c.status !== 'off' && c.status !== 'manual'));
+  if (!list.length) return null;
+  const tag = (id: string) => letter(project.pieces.findIndex((q) => q.id === id)), name = (id: string) => project.pieces.find((q) => q.id === id)?.name || '';
+  return (
+    <div className="cornernote">
+      {list.map((c) => <div key={c.b} className={`cn ${c.status}`}>
+        <b className="mono">{tag(c.a)}↔{tag(c.b)}</b>
+        {c.status === 'on' ? <span>הגיד ממשיך סביב הפינה{c.mode === 'fold' ? ` — "${name(c.b)}" נחתך מהלוח המראה (B), ושני החלקים נפתחים כמו ספר על קו ה${c.miter ? '-45°' : 'חיבור'}` : ` — "${name(c.b)}" נחתך צמוד ל"${name(c.a)}" באותו לוח`}{c.extra ? ` (+${c.extra} לוח)` : ''}</span>
+          : c.status === 'costs' ? <span>גיד רציף בפינה אפשרי, אבל מוסיף {c.extra === 1 ? 'לוח אחד' : `${c.extra} לוחות`}. כרגע נבחר החיסכון.</span>
+          : <span>בפינה הגיד לא ממשיך: {project.bookmatch === 'yes' ? (c.miter ? 'אין מקום מתאים בלוח המראה' : 'בחיבור ישר הרגל ארוכה מדי — בגרונג 45° זה אפשרי') : 'אפשרי רק בדגם בוק־מאץ׳ עם גרונג 45°, או ב-L קטן שנכנס כולו בלוח אחד'}</span>}
+        {edit && onApply && c.status === 'costs' && <button className="btn sm" onClick={() => onApply((p) => ({ ...p, cornerVein: 'always', manual: undefined }))}>גיד רציף (+{c.extra === 1 ? 'לוח' : `${c.extra} לוחות`})</button>}
+        {edit && onApply && c.status === 'on' && !!c.extra && <button className="btn sm" onClick={() => onApply((p) => ({ ...p, cornerVein: undefined, manual: undefined }))}>העדף חיסכון</button>}
+        {edit && onApply && c.status === 'impossible' && project.bookmatch === 'yes' && !c.miter && <button className="btn sm" onClick={() => onApply((p) => ({ ...p, pieces: p.pieces.map((q) => (q.id === c.b ? { ...q, corner: 'miter' as const } : q)) }))}>החלף לגרונג 45°</button>}
+      </div>)}
+    </div>
+  );
+}
 
 export function Slabs({ readOnly }: { readOnly?: boolean }) {
   const project = useStore((s) => s.project)!, nest = useStore((s) => s.nest), sel = useStore((s) => s.sel), select = useStore((s) => s.select), apply = useStore((s) => s.apply);
@@ -21,6 +41,11 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
   const put = (pl: Placement, patch: Partial<{ slab: number; x: number; y: number; turn: number; cx: number; cy: number }>) => apply((p) => ({ ...p, manual: { ...(p.manual || {}), [pl.key]: { slab: pl.slab, x: pl.block.x, y: pl.block.y, turn: plTurn(pl), ...patch } } }), `nest-${pl.key}`);
   // סיבוב ב-90° בכל לחיצה (גיד נעול: 180°), סביב מרכז החלק — החלק נשאר במקומו על הלוח
   // חלק שארוך מרוחב הלוח לא נעמד ב-90°: עוברים ישר ל-180°
+  // night-corner: קו החיבור בפינה על הלוח — אלכסון הגרונג (קו חיתוך נוסף), ובגיד רציף גם הקו שעליו הגיד ממשיך
+  const cs = corners(project);
+  const cornerLines = (pl: Placement) => { const q = byId.get(pl.pieceId); if (!q || !isBody(pl)) return []; const s = segLocal(q, pl), inS = (v: { x: number; y: number }) => v.x >= s.x - 1 && v.x <= s.x + s.w + 1 && v.y >= s.y - 1 && v.y <= s.y + s.h + 1;
+    return cs.filter((c) => (c.a.id === q.id || c.b.id === q.id) && (c.miter || !!pl.corner)).flatMap((c) => { const a = { x: c.x1 - q.x, y: c.y1 - q.y }, b = { x: c.x2 - q.x, y: c.y2 - q.y }; if (!inS(a) || !inS(b)) return [];
+      return [{ k: c.b.id, A: localToSlab(q, pl, a.x, a.y), B: localToSlab(q, pl, b.x, b.y), miter: c.miter, on: !!pl.corner }]; }); };
   const fits90 = (pl: Placement) => pl.block.h <= nest.slabs[pl.slab].w && pl.block.w <= nest.slabs[pl.slab].h;
   const turn = (pl: Placement) => {
     const step = canRot(pl) && fits90(pl) ? 1 : 2, b = pl.block, swap = step % 2 === 1, sl = nest.slabs[pl.slab], mg = project.margin;
@@ -46,6 +71,8 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
           <button onClick={() => put(cur, { slab: cur.slab + 1 })}>ללוח הבא</button>
           {manual[cur.key] && <button onClick={() => free(cur.key)}>שחרר</button>}
         </div> : <span className="badge">גררו חלק כדי לסדר אותו על הלוח</span>}
+        {(() => { const on = (nest.corners || []).filter((c) => c.status === 'on'), cost = (nest.corners || []).find((c) => c.status === 'costs'); // night-corner
+          return on.length ? <span className="badge ok">✓ גיד רציף בפינה</span> : cost ? <div className="pill"><button onClick={() => apply((p) => ({ ...p, cornerVein: 'always', manual: undefined }))}>גיד רציף בפינה (+{cost.extra} לוח)</button></div> : null; })()}
         {Object.keys(manual).length > 0 && <div className="pill"><button onClick={() => { free(); setPick(null); }}>סידור אוטומטי</button></div>}
       </div>}
       <div className="slabs" style={readOnly ? undefined : { paddingTop: 44 }}>
@@ -65,6 +92,11 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
                     onPointerDown={readOnly ? undefined : (e) => { const t = (p.attached && all.find((x) => x.key === p.attached)) || p, svg = e.currentTarget.ownerSVGElement!; svg.setPointerCapture(e.pointerId); start.current = { key: t.key, sx: e.clientX, sy: e.clientY, k: s.w / svg.getBoundingClientRect().width, pl: t, moved: false }; setPick(t.key); select({ type: 'piece', id: t.pieceId }); }}>
                     <rect x={p.body.x} y={p.body.y} width={p.body.w} height={p.body.h} fill={err ? 'rgba(229,72,77,.3)' : on ? 'rgba(180,155,116,.22)' : 'transparent'} stroke={err ? '#E5484D' : on ? '#B49B74' : p.stripOf ? '#E0428F' : p.extra ? '#5B7FD6' : p.attached ? '#C08A2E' : '#1f8f5a'} strokeDasharray={p.attached ? '28 14' : undefined} strokeWidth={on || err ? 14 : 7} />
                     {p.strips.map((st, m) => <rect key={m} x={st.rect.x} y={st.rect.y} width={st.rect.w} height={st.rect.h} fill="rgba(224,66,143,.16)" stroke="#E0428F" strokeWidth={5} />)}
+                    {cornerLines(p).map((l) => <g key={`cl-${l.k}`} pointerEvents="none" className="cline">
+                      <line x1={l.A.x} y1={l.A.y} x2={l.B.x} y2={l.B.y} stroke={l.on ? '#1f8f5a' : '#E0428F'} strokeWidth={l.on ? 18 : 10} strokeDasharray={l.on ? undefined : '30 16'} strokeLinecap="round" />
+                      {(() => { const mx = (l.A.x + l.B.x) / 2, my = (l.A.y + l.B.y) / 2, t = l.on ? (l.miter ? 'גיד רציף · 45°' : 'גיד רציף') : '45°', w = t.length * 30 + 40;
+                        return <g style={{ direction: 'rtl' }}><rect x={mx - w / 2} y={my - 34} width={w} height={68} rx={34} fill={l.on ? '#1f8f5a' : '#E0428F'} /><text x={mx} y={my + 14} textAnchor="middle" fontSize={44} fontWeight="600" fill="#fff">{t}</text></g>; })()}
+                    </g>)}
                     {(() => { const piece = project.pieces.find((q) => q.id === p.pieceId); if (!piece || !isBody(p)) return null;
                       // חלון בחיפוי (ופתחים אחרים) — במקום שבו הוא נחתך מהלוח
                       return project.cutouts.filter((c) => c.pieceId === piece.id && c.kind === 'window').map((c) => { const pts = [[c.x, c.y], [c.x + c.w, c.y + c.h]].map(([lx, ly]) => localToSlab(piece, p, lx, ly)); const x0 = Math.max(p.body.x, Math.min(pts[0].x, pts[1].x)), x1 = Math.min(p.body.x + p.body.w, Math.max(pts[0].x, pts[1].x)), y0 = Math.max(p.body.y, Math.min(pts[0].y, pts[1].y)), y1 = Math.min(p.body.y + p.body.h, Math.max(pts[0].y, pts[1].y));

@@ -105,6 +105,8 @@ export interface Project {
   props?: boolean;
   /** המשכיות גידים: ברירת המחדל היא לחתוך חלקים שמתחברים (חיפוי, מפל) צמוד למשטח, כדי שהגיד ימשיך. false = מעדיפים חיסכון בלוחות. */
   veinMatch?: boolean;
+  /** גיד רציף בפינת L: auto (ברירת מחדל) = רק כשזה לא מוסיף לוח; always = גם אם מוסיף לוח; off = בלי. */
+  cornerVein?: 'auto' | 'always' | 'off';
   light?: 'day' | 'evening';
   kelvin?: 3000 | 4000 | 6000;
   disposal?: boolean;
@@ -276,6 +278,37 @@ export function corners(p: Project): { a: Piece; b: Piece; x1: number; y1: numbe
     out.push({ a, b, x1: outerRight ? b.x : b.x + b.w, y1: ey, x2: outerRight ? b.x + b.w : b.x, y2: oy, miter });
   }
   return out;
+}
+
+/** פינות בגרונג 45° (קו אלכסוני מהפינה הפנימית לחיצונית). המשטח a מוותר על המשולש בפינה, והרגל b ממשיכה לתוכו. */
+export const miterCorners = (p: Project) => corners(p).filter((c) => c.miter && Math.abs(c.x1 - c.x2) > 1 && Math.abs(c.y1 - c.y2) > 1);
+/** רגל בגרונג 45° שהפינה שלה בתחילתה (הרגל יוצאת מתחת למשטח): כמה היא ממשיכה לפני תחילתה, לתוך הפינה. 0 = הפינה בסוף הרגל או שאין. */
+export function miterLead(p: Project, q: Piece): number {
+  return miterCorners(p).some((c) => c.b.id === q.id && Math.min(c.y1, c.y2) < q.y - 1) ? pieceWid(q) : 0;
+}
+/** מצולע (קמור) חתוך בחצי־מישור: נשאר הצד של הקו (a→b) שבו נמצאת הנקודה keep. */
+export function clipPoly(poly: Pt[], a: Pt, b: Pt, keep: Pt): Pt[] {
+  const side = (q: Pt) => (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x), s = Math.sign(side(keep)) || 1, out: Pt[] = [];
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length], sp = side(p) * s, sq = side(q) * s;
+    if (sp >= 0) out.push(p);
+    if ((sp > 0 && sq < 0) || (sp < 0 && sq > 0)) { const t = sp / (sp - sq); out.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }); }
+  });
+  return out;
+}
+/** צורת החלק בתוכנית אחרי חיתוך הגרונג בפינות (בקואורדינטות מקומיות של החלק): מלבן r, מוארך לתוך הפינה ברגל, וחתוך באלכסון. null = אין גרונג בחלק. */
+export function miterShape(p: Project, q: Piece, r = { x: 0, y: 0, w: q.w, h: q.h }): Pt[] | null {
+  const cs = miterCorners(p).filter((c) => c.a.id === q.id || c.b.id === q.id); if (!cs.length) return null;
+  let poly: Pt[] = [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }];
+  for (const c of cs) {
+    const leg = c.b.id === q.id, a = { x: c.x1 - q.x, y: c.y1 - q.y }, b = { x: c.x2 - q.x, y: c.y2 - q.y };
+    if (leg) { // הרגל: מוארכת עד הצלע החיצונית של המשטח (רק המקטע שנוגע בפינה)
+      const top = Math.min(a.y, b.y), bot = Math.max(a.y, b.y);
+      poly = poly.map((v) => (top < 0 && Math.abs(v.y) < 0.5 ? { x: v.x, y: top } : bot > q.h && Math.abs(v.y - q.h) < 0.5 ? { x: v.x, y: bot } : v));
+    }
+    poly = clipPoly(poly, a, b, { x: q.w / 2, y: q.h / 2 }); // נשאר הצד של מרכז החלק
+  }
+  return poly;
 }
 
 /** כמה צלע הקיר של משטח צריכה להמשיך לפני תחילתה ואחרי סופה, עד הקיר של משטח ניצב (פינת L / U). */

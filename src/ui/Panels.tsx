@@ -12,6 +12,7 @@ import { OrderStatus, STATUS_HE, isLocal, repo, stoneLabel } from '../data/repo'
 import { Compare } from './Compare';
 import { Modal } from './Home';
 import { SlabCropper } from './SlabCropper';
+import { CornerNote } from './Slabs';
 import { OdooQty } from './OdooQty';
 import { WallElev } from './WallElev';
 import { JointShots, jointRows, useJointShots } from './Production';
@@ -88,6 +89,9 @@ export function LeftPanel() {
   const norm = (t?: string | null) => (t || '').toLowerCase().replace(/[׳'"\s-]/g, '');
   const natInput = useRef<HTMLInputElement>(null), [natBusy, setNatBusy] = useState(false);
   const [natClean, setNatClean] = useState<CleanOpts>({});
+  // מעבר שלב: הפאנל נפתח מראש השלב החדש (ולא באמצע הגלילה של השלב הקודם)
+  const asideEl = useRef<HTMLElement>(null);
+  useEffect(() => { asideEl.current?.scrollTo({ top: 0 }); }, [step]);
   // אבן טבעית: חובה תמונה של הלוח, ואז המערכת שואלת מה גודל הלוח — והנסטינג נבנה לפי המידה הזאת
   const [nat, setNat] = useState<{ file: File; preview: string; bmp: ImageBitmap; quad: Quad } | null>(null), [natL, setNatL] = useState(''), [natW, setNatW] = useState(''), [natName, setNatName] = useState('');
   async function pickNatural(f?: File) {
@@ -106,7 +110,7 @@ export function LeftPanel() {
       const img = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/jpeg', isLocal ? 0.8 : 0.86)); if (!img) throw new Error('לא הצלחתי לעבד את התמונה.');
       const url = await repo.uploadCustomStone(img);
       set({ stoneId: 'custom', customStone: { name: natName.trim() || 'אבן טבעית', url, w, h }, slabW: w, slabH: h, bookmatch: 'no', manual: {} });
-      useStore.getState().setToast(`האבן הטבעית נוספה, לוח ${cm(w)}×${cm(h)} ס"מ. פריסת החלקים חושבה לפי המידה הזאת.`); closeNat();
+      useStore.getState().setToast(`האבן הטבעית נוספה, לוח \u200E${cm(w)}×${cm(h)}\u200E ס"מ. פריסת החלקים חושבה לפי המידה הזאת.`); closeNat();
     } catch (e) { useStore.getState().setToast((e as Error).message); }
     setNatBusy(false);
   }
@@ -156,6 +160,7 @@ export function LeftPanel() {
         <b>{s.name}</b><small>{s.en || ' '}{s.series ? ` · ${s.series}` : ''}{s.stock === 'no' ? ' · אין במלאי' : ''}</small>
       </button>)}{!shown.length && <div className="mute" style={{ fontSize: 13 }}>לא נמצא דגם בשם הזה.</div>}</div>
       <div className="row"><b style={{ fontSize: 14 }}>{stoneLabel(stone)}</b></div>
+      {stone.novo && norm(stone.novo.split(' · ')[0]) !== norm(stone.name) && <div className="mute" style={{ fontSize: 12, marginTop: -6 }}>לשעבר (נובו): {stone.novo}</div>}
       <div style={{ height: 120, borderRadius: 14, background: `#ddd url("${stone.url}") center/cover`, boxShadow: 'inset 0 0 0 .5px rgba(0,0,0,.2)' }} />
       {stone.stock === 'no' && <div className="note err">הדגם הזה מסומן "אין במלאי". כדאי להציע ללקוח דגם דומה.</div>}
       {!stone.hasImage && <div className="note">לדגם הזה אין עדיין תמונת לוח, ולכן ההדמיה מציגה אבן כללית.</div>}
@@ -248,7 +253,7 @@ export function LeftPanel() {
       <span className="cap">נסטינג</span>
       <div className="metrics">
         <div className="metric"><small>לוחות</small><b>{m?.slabs ?? 0}</b></div><div className="metric"><small>ניצולת</small><b>{m?.utilization ?? 0}%</b></div>
-        <div className="metric"><small>חיבורים</small><b>{m?.joints ?? 0}</b></div><div className="metric"><small>קנט · מטר</small><b>{((m?.apronLen || 0) / 1000).toFixed(2)}</b></div>
+        <div className="metric" title="כל החיבורים: פינות, מפלים וחיבורים באמצע משטח"><small>חיבורים</small><b>{jointRows(project, nest).length}</b></div><div className="metric"><small>קנט · מטר</small><b>{((m?.apronLen || 0) / 1000).toFixed(2)}</b></div>
       </div>
       {nest?.slabs.map((s, n) => <div key={n} className="row" style={{ fontSize: 13 }}><span>לוח {n + 1}</span><div style={{ flex: 1, height: 6, borderRadius: 3, background: 'rgba(27,26,24,.08)' }}><div style={{ width: `${s.used}%`, height: '100%', borderRadius: 3, background: s.used < 25 ? 'var(--warn)' : 'var(--cut)' }} /></div><span className="mono">{s.used}%</span></div>)}
     </section>
@@ -263,6 +268,7 @@ export function LeftPanel() {
         <button className="chip" onClick={() => { const legs = new Set(corners(project).map((c) => c.b.id)); set({ pieces: project.pieces.map((q) => (legs.has(q.id) ? { ...q, corner: 'miter' as const } : q)) }); }}>כל הפינות בגרונג 45°</button>
         <button className="chip" onClick={() => { const legs = new Set(corners(project).map((c) => c.b.id)); set({ pieces: project.pieces.map((q) => (legs.has(q.id) ? { ...q, corner: 'butt' as const } : q)) }); }}>כל הפינות בחיבור ישר</button>
       </div>}
+      {corners(project).length > 0 && <CornerNote project={project} nest={nest} edit onApply={(fn) => apply(fn)} />}
       <button className="btn sm" onClick={dxf}><Icon.download />ייצוא תוכנית החיתוך ל-DXF</button>
     </section>
     <section>
@@ -287,7 +293,7 @@ export function LeftPanel() {
         <div key={u.id} className={`upg ${u.active ? 'on' : ''}`}>
           <div className="row"><b>{u.title}</b><span className="sp" /><button className={`btn sm ${u.active ? '' : 'primary'}`} onClick={() => apply(u.apply)}>{u.active ? 'הסר' : 'הוסף'}</button></div>
           <p>{u.pitch}</p>
-          <span className="mute mono" style={{ fontSize: 11.5 }}>{u.dRm ? `${u.dRm > 0 ? '+' : ''}${u.dRm} מטר רץ` : u.dArea ? 'אבן לכיור בנוי' : 'בלי אבן נוספת'}{u.dSlabs ? ` · ${u.dSlabs > 0 ? '+' : ''}${u.dSlabs} לוח` : u.dArea > 0 ? ' · בלי לוח נוסף' : ''}</span>
+          <span className="mute" style={{ fontSize: 11.5 }}>{u.dRm ? <><bdi dir="ltr" className="mono">{u.dRm > 0 ? '+' : ''}{u.dRm}</bdi> מטר רץ</> : u.dArea ? 'אבן לכיור בנוי' : 'בלי אבן נוספת'}{u.dSlabs ? <> · <bdi dir="ltr" className="mono">{u.dSlabs > 0 ? '+' : ''}{u.dSlabs}</bdi> לוח</> : u.dArea > 0 ? ' · בלי לוח נוסף' : ''}</span>
         </div>
       ))}
     </section>
@@ -314,7 +320,7 @@ export function LeftPanel() {
   </>;
 
   return (
-    <aside className="panel glass">
+    <aside className="panel glass" ref={asideEl}>
       {cmp && <Compare onClose={() => setCmp(false)} />}
       {nat && <Modal title="אבן טבעית" onClose={closeNat} wide>
         <SlabCropper bmp={nat.bmp} url={nat.preview} quad={nat.quad} aspect={natOk ? Math.max(natA!, natB!) / Math.min(natA!, natB!) : 2} onChange={(quad) => setNat({ ...nat, quad })} clean={natClean} onClean={setNatClean} />
@@ -348,14 +354,14 @@ function Inspector() {
     const vert = isVertical(p), up = (patch: Partial<Piece>) => patchPiece(p.id, patch);
     const resize = (patch: Partial<Piece>) => apply((pr) => ({ ...pr, pieces: pr.pieces.map((q) => (q.id === p.id ? reshape({ ...q, ...patch }, true) : q.host === p.id && q.side && q.w === (q.side === 'back' || q.side === 'front' ? p.w : p.h) ? { ...q, w: q.side === 'back' || q.side === 'front' ? patch.w ?? p.w : patch.h ?? p.h } : q)) }));
     return (
-      <section style={card}>
+      <section style={card} data-tour="piece">
         <div className="row"><span className="cap">{KIND_HE[p.kind]} · {letter(project.pieces.indexOf(p))}</span><span className="sp" /><button className="btn sm icon danger" title="מחיקה" onClick={() => remove(sel)}><Icon.trash /></button></div>
         <label className="field">שם<input value={p.name} onChange={(e) => patchPiece(p.id, { name: e.target.value }, `nm-${p.id}`)} /></label>
         <div className="grid2"><Num label={vert ? 'אורך' : 'אורך (ימין-שמאל)'} value={p.w} min={30} onChange={(v) => resize({ w: v })} /><Num label={vert ? 'גובה' : 'עומק'} value={p.h} min={30} onChange={(v) => resize({ h: v })} /></div>
         {!vert && <>
           {p.kind === 'counter' && <div className="field"><span>הצד שצמוד לקיר</span><div className="chips">{SIDES.map((s) => <button key={s} className={`chip ${p.wall === s ? 'on' : ''}`} onClick={() => up({ wall: p.wall === s ? undefined : s })}>{SIDE_HE[s]}</button>)}</div></div>}
           <div className="field"><span>קנט בצדדים</span><div className="chips">{SIDES.map((s) => <button key={s} className={`chip ${p.aprons.includes(s) ? 'on' : ''}`} onClick={() => up({ aprons: p.aprons.includes(s) ? p.aprons.filter((x) => x !== s) : [...p.aprons, s] })}>{SIDE_HE[s]}</button>)}</div></div>
-          {p.aprons.length > 0 && <div className="field"><span>גובה הקנט בחלק הזה{p.apronH != null ? '' : ` · כמו בהזמנה (${project.apronH / 10} ס"מ)`}</span><div className="chips"><button className={`chip ${p.apronH == null ? 'on' : ''}`} onClick={() => up({ apronH: undefined })}>כמו בהזמנה</button>{[30, 40, 60, 80, 100, 150].map((t) => <button key={t} className={`chip ${p.apronH === t ? 'on' : ''}`} onClick={() => up({ apronH: t })}>{t / 10}</button>)}</div><small className="mute">בס"מ. קנט גבוה (סינר) הוא למשל 15. הלקוח מאשר את הגובה לפני המדידה.</small></div>}
+          {p.aprons.length > 0 && <div className="field" data-tour="kant"><span>גובה הקנט בחלק הזה{p.apronH != null ? '' : ` · כמו בהזמנה (${project.apronH / 10} ס"מ)`}</span><div className="chips"><button className={`chip ${p.apronH == null ? 'on' : ''}`} onClick={() => up({ apronH: undefined })}>כמו בהזמנה</button>{[30, 40, 60, 80, 100, 150].map((t) => <button key={t} className={`chip ${p.apronH === t ? 'on' : ''}`} onClick={() => up({ apronH: t })}>{t / 10}</button>)}</div><small className="mute">בס"מ. קנט גבוה (סינר) הוא למשל 15. הלקוח מאשר את הגובה לפני המדידה.</small></div>}
         </>}
         {!vert && (() => {
           const horiz = p.w >= p.h, add = (w: Attach) => { let nid = ''; apply((pr) => { const r = attachPiece(pr, p.id, w); if (!r) return pr; nid = r.id; return r.project; }); if (nid) useStore.getState().select({ type: 'piece', id: nid }); };
@@ -423,7 +429,7 @@ function Inspector() {
   const c = project.cutouts.find((q) => q.id === sel.id), host = c && project.pieces.find((q) => q.id === c.pieceId); if (!c || !host) return null;
   const up = (patch: Partial<Cutout>) => patchCutout(c.id, patch), cl = (v: number, max: number) => Math.max(0, Math.min(max, v));
   return (
-    <section style={card}>
+    <section style={card} data-tour={c.kind === 'sink' ? 'sink' : undefined}>
       <div className="row"><span className="cap">{CUT_HE[c.kind]} · ב{host.name}</span><span className="sp" /><button className="btn sm icon danger" title="מחיקה" onClick={() => remove(sel)}><Icon.trash /></button></div>
       <div className="chips">{(['sink', 'cooktop', 'faucet', 'hole'] as CutoutKind[]).map((k) => <button key={k} className={`chip ${c.kind === k ? 'on' : ''}`} onClick={() => up({ kind: k, round: k === 'faucet' ? true : c.round && k === 'hole' ? true : undefined, mount: k === 'sink' ? 'under' : undefined })}>{CUT_HE[k]}</button>)}</div>
       <label className="field">דגם / תיאור<input value={c.name || ''} placeholder={c.kind === 'sink' ? 'לדוגמה: כיור בלנקו 76' : ''} onChange={(e) => patchCutout(c.id, { name: e.target.value }, `cn-${c.id}`)} /></label>

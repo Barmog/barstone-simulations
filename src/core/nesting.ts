@@ -1,6 +1,6 @@
 // נסטינג: שיבוץ חלקי המטבח על לוחות (ברירת מחדל 3200×1600 מ"מ). ללא תלות בדפדפן.
 // כל חלק נחתך יחד עם פסי הקנט הארוכים שלו כ"בלוק" אחד, כדי שהגיד ימשיך מהמשטח אל הקנט.
-import { Cutout, PLINTH_H, Piece, Project, Side, fallReturns, isVertical, longIsX, pieceLen, pieceWid } from './model';
+import { Cutout, PLINTH_H, Piece, Project, Side, corners, fallReturns, isVertical, longIsX, miterLead, pieceLen, pieceWid } from './model';
 
 /** מיפוי אפיני מנקודה מקומית בחלק לנקודה על הלוח: x = a·lx + b·ly + e, y = c·lx + d·ly + f. */
 export type Affine = [a: number, b: number, c: number, d: number, e: number, f: number];
@@ -33,7 +33,13 @@ export interface Placement {
   /** חיפוי שנחתך צמוד למשטח שמתחתיו (המשכיות גידים): המפתח של שיבוץ המשטח, ומיפוי ישיר ללוח. */
   attached?: string;
   map?: Affine;
+  /** גיד רציף בפינת L: החלק נחתך במקום שממשיך את הגיד של החלק השני בפינה (with = מפתח השיבוץ שלו). */
+  corner?: { mode: CornerMode; with: string };
 }
+/** איך הגיד ממשיך בפינה: fold = בוק־מאץ' — הרגל מהלוח המראה, והגיד נפתח כמו ספר על קו החיבור; direct = הרגל צמודה למשטח באותו לוח. */
+export type CornerMode = 'fold' | 'direct';
+/** מצב הגיד בכל פינה: on = ממשיך; costs = אפשרי אבל מוסיף לוחות (extra); impossible = לא נכנס בלוח; manual = סידור ידני; off = כבוי. */
+export interface CornerVein { a: string; b: string; miter: boolean; status: 'on' | 'costs' | 'impossible' | 'manual' | 'off'; mode?: CornerMode; extra?: number }
 /** האם השיבוץ הוא גוף החלק עצמו (ולא קנט או חלק נלווה). */
 export const isBody = (pl: Placement) => !pl.stripOf && !pl.extra;
 export interface Joint { pieceId: string; at: number }
@@ -43,6 +49,8 @@ export interface NestResult {
   joints: Joint[];
   /** מפתחות של שיבוצים ידניים שחופפים זה לזה או חורגים מהלוח. */
   overlaps: string[];
+  /** גיד רציף בפינות L. */
+  corners?: CornerVein[];
   metrics: { slabs: number; utilization: number; pieceArea: number; slabArea: number; apronLen: number; joints: number };
 }
 
@@ -90,18 +98,22 @@ function toBlocks(project: Project, o: Opts): Block[] {
   // חיפוי קיר נחתך צמוד לצלע הקיר של המשטח שמתחתיו, כדי שהגיד ימשיך מהמשטח אל החיפוי
   const byId = new Map(project.pieces.map((q) => [q.id, q])), attached = new Map<string, Piece>();
   /** נקודות החיתוך של חלק (חיבורים): ידניים אם כל מקטע נכנס בלוח, אחרת אוטומטי. extra = הארכת החיפוי בפינה (לפני/אחרי). */
+  // גרונג 45° בפינה: הרגל ארוכה יותר בעומק המשטח. כשהפינה בתחילת הרגל, ההארכה לפני 0 (מקטע ראשון מתחיל ב-pre−), אחרת אחרי הסוף
+  const preOf = new Map(project.pieces.map((q) => [q.id, isVertical(q) ? 0 : miterLead(project, q)]));
   const split = (p: Piece, lead = 0, tail = 0) => {
-    const wid = pieceWid(p), lx = longIsX(p), len = pieceLen(p) + (p.corner === 'miter' ? wid : 0); // גרונג 45°: החלק ארוך יותר בעומק המשטח
-    const prefer = p.joint === 'sink' || p.joint === 'cooktop' ? project.cutouts.filter((c) => c.pieceId === p.id && c.kind === p.joint).map((c) => (lx ? c.x + c.w / 2 : c.y + c.h / 2)) : [];
-    const custom = [...new Set((p.jointAt || []).map(Math.round))].filter((v) => v > 20 && v < len - 20).sort((a, b) => a - b), cpts = [0, ...custom, len];
+    const wid = pieceWid(p), lx = longIsX(p), len = pieceLen(p) + (p.corner === 'miter' ? wid : 0), pre = preOf.get(p.id) || 0; // len = אורך החיתוך כולו
+    const prefer = (p.joint === 'sink' || p.joint === 'cooktop' ? project.cutouts.filter((c) => c.pieceId === p.id && c.kind === p.joint).map((c) => (lx ? c.x + c.w / 2 : c.y + c.h / 2)) : []).map((v) => v + pre);
+    const keep = keepZones(p, project.cutouts).map(([a, b]) => [a + pre, b + pre] as [number, number]);
+    const custom = [...new Set((p.jointAt || []).map((v) => Math.round(v) + pre))].filter((v) => v > 20 && v < len - 20).sort((a, b) => a - b), cpts = [0, ...custom, len];
     const fits = (pts: number[]) => pts.every((v, i) => !i || v - pts[i - 1] + (i === 1 ? lead : 0) + (i === pts.length - 1 ? tail : 0) <= maxL);
-    if (custom.length && fits(cpts)) return { len, pts: cpts };
+    const back = (pts: number[]) => ({ len, pts: pts.map((v) => v - pre) }); // חזרה לקואורדינטות של החלק
+    if (custom.length && fits(cpts)) return back(cpts);
     // הארכת החיפוי בפינה נכנסת לבלוק של המקטע הראשון/האחרון — מחלקים כאילו החלק ארוך יותר, ומזיזים חזרה
-    const raw = splitPoints(len + lead + tail, maxL, keepZones(p, project.cutouts).map(([a, b]) => [a + lead, b + lead] as [number, number]), prefer.map((v) => v + lead));
+    const raw = splitPoints(len + lead + tail, maxL, keep.map(([a, b]) => [a + lead, b + lead] as [number, number]), prefer.map((v) => v + lead));
     const pts = raw.map((v, i) => (i === 0 ? 0 : i === raw.length - 1 ? len : Math.max(0, Math.min(len, v - lead))));
-    return { len, pts: fits(pts) ? pts : splitPoints(len, maxL, keepZones(p, project.cutouts), prefer) };
+    return back(fits(pts) ? pts : splitPoints(len, maxL, keep, prefer));
   };
-  const ext = (q: Piece, h: Piece) => { const len = pieceLen(h) + (h.corner === 'miter' ? pieceWid(h) : 0), o0 = q.off || 0; return { lead: Math.max(0, -o0), tail: Math.max(0, o0 + q.w - len) }; };
+  const ext = (q: Piece, h: Piece) => { const pre = preOf.get(h.id) || 0, len = pieceLen(h) + (h.corner === 'miter' ? pieceWid(h) : 0) - pre, o0 = q.off || 0; return { lead: Math.max(0, -o0 - pre), tail: Math.max(0, o0 + q.w - len) }; };
   const match = project.veinMatch !== false; // המשכיות גידים היא ברירת המחדל
   for (const q of project.pieces) {
     if (!match || q.kind !== 'splash' || !q.host || !q.side) continue;
@@ -261,7 +273,36 @@ function turn180(pls: Placement[], r: Rect): Placement[] {
   });
 }
 
-function pack(blocks: Block[], o: Opts, manual: Manual = {}, bookmatch = false) {
+/** פינת L: המשטח (a) והרגל (b), קו החיבור בתוכנית, ואיך אפשר להמשיך בה את הגיד. */
+interface Pair { a: Block; b: Block; A: Piece; B: Piece; line: { x1: number; y1: number; x2: number; y2: number }; modes: CornerMode[] }
+const at = (bl: Block, r: Rect & { rot: boolean }, slab: number, t: number, o: Opts) => { const pls = place(bl, r, slab, o); return t >= 2 ? turn180(pls, r) : pls; };
+const snap = (v: number) => (Math.abs(v - Math.round(v)) < 1e-6 ? Math.round(v) : v);
+
+/** השיבוץ של הרגל שממשיך את הגיד מהמשטח, לפי השיבוץ של המשטח (hostA):
+ *  direct — הרגל במקומה ביחס למשטח, באותו לוח, במרחק מסור מקו החיבור;
+ *  fold — בוק־מאץ': הרגל בלוח המראה, במקום של השיקוף שלה סביב קו החיבור — כך כל נקודה ברגל מקבלת את הגיד של נקודת המראה שלה במשטח. */
+function fitLeg(cp: Pair, mode: CornerMode, hostA: Placement, kb: number, o: Opts): { r: Rect & { rot: boolean }; pls: Placement[] } | null {
+  const { A, B, line: c } = cp, SA = (X: number, Y: number) => localToSlab(A, hostA, X - A.x, Y - A.y);
+  const L = Math.hypot(c.x2 - c.x1, c.y2 - c.y1) || 1, ux = (c.x2 - c.x1) / L, uy = (c.y2 - c.y1) / L;
+  let nx = -uy, ny = ux; if ((B.x + B.w / 2 - c.x1) * nx + (B.y + B.h / 2 - c.y1) * ny < 0) { nx = -nx; ny = -ny; } // נורמל לכיוון הרגל
+  const M = (lx: number, ly: number) => {
+    const X = B.x + lx, Y = B.y + ly;
+    if (mode === 'direct') return SA(X + nx * o.kerf, Y + ny * o.kerf);
+    const t = (X - c.x1) * ux + (Y - c.y1) * uy, s = SA(2 * (c.x1 + ux * t) - X, 2 * (c.y1 + uy * t) - Y);
+    return { x: o.W - s.x, y: s.y }; // הלוח השני בזוג הוא תמונת מראה של הראשון
+  };
+  const m0 = M(0, 0), m1 = M(1, 0), m2 = M(0, 1), same = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6;
+  for (let t = 0; t < 4; t++) {
+    const rot = t % 2 === 1, w = rot ? cp.b.H : fullL(cp.b), h = rot ? fullL(cp.b) : cp.b.H, r0 = { x: 0, y: 0, w, h, rot }, h0 = at(cp.b, r0, kb, t, o)[0];
+    const q0 = localToSlab(B, h0, 0, 0), q1 = localToSlab(B, h0, 1, 0), q2 = localToSlab(B, h0, 0, 1);
+    if (!same({ x: q1.x - q0.x, y: q1.y - q0.y }, { x: m1.x - m0.x, y: m1.y - m0.y }) || !same({ x: q2.x - q0.x, y: q2.y - q0.y }, { x: m2.x - m0.x, y: m2.y - m0.y })) continue;
+    const r = { x: snap(m0.x - q0.x), y: snap(m0.y - q0.y), w, h, rot };
+    return { r, pls: at(cp.b, r, kb, t, o) };
+  }
+  return null;
+}
+
+function pack(blocks: Block[], o: Opts, manual: Manual = {}, bookmatch = false, pairs: Pair[] = [], choice = 0) {
   const slabs: { mr: ReturnType<typeof maxRects>; placements: Placement[] }[] = [];
   const unplaced: Block[] = [];
   const fits = (b: Block) => (fullL(b) <= o.W - 2 * o.margin && b.H <= o.H - 2 * o.margin) || (!b.lock && b.H <= o.W - 2 * o.margin && fullL(b) <= o.H - 2 * o.margin);
@@ -276,6 +317,45 @@ function pack(blocks: Block[], o: Opts, manual: Manual = {}, bookmatch = false) 
     const pls = place(bl, r, slabs.indexOf(s), o);
     s.mr.take(r); s.placements.push(...(t >= 2 ? turn180(pls, r) : pls)); fixed.add(bl.key);
   }
+  // גיד רציף בפינת L: המשטח והרגל משובצים קודם, יחד — הרגל במקום שממשיך את הגיד של המשטח (ראו fitLeg)
+  const paired = new Map<string, CornerMode>(); let exhausted = false;
+  const open = (sl: number, r: Rect) => !slabs[sl] || !slabs[sl].placements.some((p) => hit({ x: r.x - o.kerf, y: r.y - o.kerf, w: r.w + 2 * o.kerf, h: r.h + 2 * o.kerf }, p.block));
+  const inSlab = (r: Rect) => r.x >= o.margin - 0.5 && r.y >= o.margin - 0.5 && r.x + r.w <= o.W - o.margin + 0.5 && r.y + r.h <= o.H - o.margin + 0.5;
+  const grow = (r: Rect) => ({ x: r.x - o.kerf + 0.5, y: r.y - o.kerf + 0.5, w: r.w + 2 * o.kerf - 1, h: r.h + 2 * o.kerf - 1 });
+  pairs.forEach((cp, n) => {
+    if (fixed.has(cp.b.key) || (fixed.has(cp.a.key) && !paired.has(cp.a.key))) return;
+    type Cand = { mode: CornerMode; ka: number; ra?: Rect & { rot: boolean }; pa?: Placement[]; kb: number; rb: Rect; pb: Placement[]; t: number; x: number; y: number };
+    const found: Cand[] = [], want = n === 0 ? choice : 0;
+    const hostA = paired.has(cp.a.key) ? slabs.flatMap((s) => s.placements).find((p) => p.key === cp.a.key) : undefined;
+    const tryAt = (mode: CornerMode, ka: number, pa: Placement[] | undefined, ra: (Rect & { rot: boolean }) | undefined, host: Placement, t: number) => {
+      const kb = mode === 'fold' ? ka ^ 1 : ka, leg = fitLeg(cp, mode, host, kb, o);
+      if (!leg || !inSlab(leg.r) || !open(kb, leg.r) || (ra && kb === ka && hit(grow(ra), leg.r))) return false;
+      // מועמדים שונים באמת (לא אותו מקום בהזזה של 2 ס"מ) — כדי שהסידור של שאר החלקים יוכל לבחור ביניהם
+      if (found.some((f) => f.mode === mode && f.ka === ka && f.t === t && f.x === (ra?.x ?? 0) && Math.abs(f.y - (ra?.y ?? 0)) < 300)) return false;
+      found.push({ mode, ka, ra, pa, kb, rb: leg.r, pb: leg.pls, t, x: ra?.x ?? 0, y: ra?.y ?? 0 }); return found.length > want;
+    };
+    search: for (const mode of cp.modes) {
+      if (hostA) { if (tryAt(mode, hostA.slab, undefined, undefined, hostA, 0)) break search; continue; }
+      for (const t of cp.a.lock ? [0, 2] : [0, 2, 1, 3]) for (const x of [o.margin, o.W - o.margin - (t % 2 ? cp.a.H : fullL(cp.a))]) {
+        const rot = t % 2 === 1, w = rot ? cp.a.H : fullL(cp.a), h = rot ? fullL(cp.a) : cp.a.H;
+        if (w > o.W - 2 * o.margin || h > o.H - 2 * o.margin) continue;
+        // המיקום של הרגל נגזר מהמשטח: בודקים פעם אחת באיזה טווח גבהים שניהם נכנסים בלוח, ורק שם מחפשים מקום פנוי
+        const r0 = { x, y: o.margin, w, h, rot }, l0 = fitLeg(cp, mode, at(cp.a, r0, 0, t, o)[0], mode === 'fold' ? 1 : 0, o);
+        if (!l0 || !inSlab({ ...l0.r, y: o.margin }) || (mode === 'direct' && hit(grow(r0), l0.r))) continue;
+        const lo = Math.max(o.margin, o.margin + (o.margin - l0.r.y)), hi = Math.min(o.H - o.margin - h, o.H - o.margin - l0.r.h - l0.r.y + o.margin);
+        if (hi < lo - 0.5) continue;
+        const ys = [...new Set([lo, hi, ...Array.from({ length: Math.max(0, Math.floor((hi - lo) / 20)) }, (_, i) => lo + 20 * (i + 1))].map(Math.round))].filter((y) => y >= lo - 0.5 && y <= hi + 0.5);
+        for (let k = 0; k <= Math.min(39, slabs.length + 1); k++) for (const y of ys) {
+          const ra = { x, y, w, h, rot }; if (!open(k, ra)) continue;
+          const pa = at(cp.a, ra, k, t, o); if (tryAt(mode, k, pa, ra, pa[0], t)) break search;
+        }
+      }
+    }
+    if (want > 0 && found.length <= want) exhausted = true;
+    const f = found[Math.min(want, found.length - 1)]; if (!f) return;
+    if (f.ra && f.pa) { slabAt(f.ka).mr.take(f.ra); f.pa[0].corner = { mode: f.mode, with: f.pb[0].key }; slabAt(f.ka).placements.push(...f.pa); fixed.add(cp.a.key); paired.set(cp.a.key, f.mode); }
+    f.pb[0].corner = { mode: f.mode, with: cp.a.key }; slabAt(f.kb).mr.take(f.rb); slabAt(f.kb).placements.push(...f.pb); fixed.add(cp.b.key); paired.set(cp.b.key, f.mode);
+  });
   // בוק־מאץ': חלק עם חיבור נחתך מזוג לוחות (A ו-B במראה), והמקטע השני יושב במקום המשלים — כך הגיד נפתח כמו ספר על החיבור
   if (bookmatch) {
     const free = (sl: number, r: Rect) => !slabAt(sl).placements.some((p) => hit({ x: r.x - o.kerf, y: r.y - o.kerf, w: r.w + 2 * o.kerf, h: r.h + 2 * o.kerf }, p.block));
@@ -312,7 +392,17 @@ function pack(blocks: Block[], o: Opts, manual: Manual = {}, bookmatch = false) 
     }
   }
   while (slabs.length && !slabs[slabs.length - 1].placements.length) slabs.pop();
-  return { slabs, unplaced, fixed };
+  return { slabs, unplaced, fixed, paired, exhausted };
+}
+
+/** פינות L שבהן אפשר לנסות גיד רציף: המשטח והרגל כל אחד במקטע אחד. בוק־מאץ' — שיקוף על קו החיבור (ישר או 45°); בלי — רק חיבור ישר, צמוד באותו לוח. */
+function cornerPairs(project: Project, blocks: Block[]): Pair[] {
+  const own = (id: string) => blocks.filter((x) => x.pieceId === id && !x.stripOf && !x.extra);
+  return corners(project).map((c) => {
+    const a = own(c.a.id), b = own(c.b.id), ok = a.length === 1 && b.length === 1 && !c.a.outline && !c.b.outline;
+    const modes: CornerMode[] = !ok ? [] : [...(project.bookmatch === 'yes' ? ['fold' as const] : []), ...(c.miter ? [] : ['direct' as const])];
+    return { a: a[0] || own(c.a.id)[0], b: b[0] || own(c.b.id)[0], A: c.a, B: c.b, line: c, modes };
+  }).filter((cp) => cp.a && cp.b);
 }
 
 const ORDERS: ((a: Block, b: Block) => number)[] = [
@@ -321,17 +411,34 @@ const ORDERS: ((a: Block, b: Block) => number)[] = [
 
 export function nest(project: Project): NestResult {
   const o: Opts = { W: project.slabW, H: project.slabH, kerf: project.kerf, margin: project.margin, apronH: project.apronH };
-  const blocks = toBlocks(project, o);
-  let best: ReturnType<typeof pack> | null = null, bestScore = Infinity;
-  for (const ord of ORDERS) {
-    const r = pack([...blocks].sort(ord), o, project.manual, project.bookmatch === 'yes');
-    // פחות לוחות קודם; בשוויון — מעדיף שהלוח האחרון יהיה כמה שיותר ריק (שארית שימושית)
-    const last = r.slabs[r.slabs.length - 1];
-    const lastUse = last ? last.placements.filter((p) => !p.attached).reduce((s, p) => s + p.block.w * p.block.h, 0) / (o.W * o.H) : 0;
-    const score = r.unplaced.length * 1e6 + r.slabs.length * 1e3 + lastUse;
-    if (score < bestScore) { best = r; bestScore = score; }
-  }
-  const res = best!;
+  const blocks = toBlocks(project, o), manual = project.manual || {};
+  const run = (pairs: Pair[]) => {
+    let best: ReturnType<typeof pack> | null = null, bestScore = Infinity;
+    // בפינה מנסים כמה מקומות שונים למשטח ולרגל, ושאר החלקים מסתדרים סביב כל אחד
+    for (let ch = 0; ch < (pairs.length ? 4 : 1); ch++) for (const ord of ORDERS) {
+      const r = pack([...blocks].sort(ord), o, project.manual, project.bookmatch === 'yes', pairs, ch);
+      if (r.exhausted) { ch = 99; break; }
+      // פחות לוחות קודם; בשוויון — מעדיף שהלוח האחרון יהיה כמה שיותר ריק (שארית שימושית)
+      const last = r.slabs[r.slabs.length - 1];
+      const lastUse = last ? last.placements.filter((p) => !p.attached).reduce((s, p) => s + p.block.w * p.block.h, 0) / (o.W * o.H) : 0;
+      const score = r.unplaced.length * 1e6 + r.slabs.length * 1e3 + lastUse;
+      if (score < bestScore) { best = r; bestScore = score; }
+    }
+    return best!;
+  };
+  // גיד רציף בפינות L: ברירת המחדל — רק כשזה לא מוסיף לוח. אם מוסיף — מוצג כבחירה (cornerVein = 'always')
+  const all = cornerPairs(project, blocks), off = project.veinMatch === false || project.cornerVein === 'off';
+  const isManual = (cp: Pair) => !!(manual[cp.a.key] || manual[cp.b.key]);
+  const pairs = off ? [] : all.filter((cp) => cp.modes.length && !isManual(cp));
+  const base = run([]), withC = pairs.length ? run(pairs) : null;
+  const extra = withC ? withC.slabs.length - base.slabs.length : 0;
+  const accept = !!withC && withC.paired.size > 0 && withC.unplaced.length <= base.unplaced.length && (extra <= 0 || project.cornerVein === 'always');
+  const res = accept ? withC! : base;
+  const cornerInfo: CornerVein[] = all.map((cp) => {
+    const mode = withC?.paired.get(cp.b.key), miter = cp.B.corner === 'miter';
+    const status: CornerVein['status'] = off ? 'off' : isManual(cp) ? 'manual' : !mode ? 'impossible' : accept ? 'on' : 'costs';
+    return { a: cp.A.id, b: cp.B.id, miter, status, ...(mode && status !== 'impossible' ? { mode } : {}), ...(status === 'costs' || (status === 'on' && extra > 0) ? { extra: Math.max(0, extra) } : {}) };
+  });
   // שיבוצים ידניים שחופפים לחלק אחר או חורגים מהשוליים
   const overlaps = new Set<string>();
   res.slabs.forEach((sl) => sl.placements.forEach((a) => {
@@ -349,6 +456,7 @@ export function nest(project: Project): NestResult {
     unplaced: res.unplaced.map((b) => ({ pieceId: b.pieceId, len: b.L, wid: b.H, reason: b.lock ? 'גדול מהלוח (כיוון הגיד נעול)' : 'גדול מהלוח' })),
     joints,
     overlaps: [...overlaps],
+    corners: cornerInfo,
     metrics: { slabs: res.slabs.length, utilization: slabArea ? Math.round((usedArea / slabArea) * 100) : 0, pieceArea, slabArea, apronLen, joints: joints.length },
   };
 }

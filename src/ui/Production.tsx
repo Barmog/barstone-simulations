@@ -35,7 +35,7 @@ export function jointRows(project: Project, nest: NestResult | null) {
       note: through ? `עובר במרכז ${CUT_HE[through.kind]}: אורך הדבקה קצר` : '',
       focus: isVertical(p) ? undefined : seamFocus(`j-${p.id}-${j.at}`, lx ? [p.x + j.at, p.y] : [p.x, p.y + j.at], lx ? [p.x + j.at, p.y + p.h] : [p.x + p.w, p.y + j.at], outOf(p)) });
   }
-  for (const c of corners(project)) rows.push({ key: `c-${c.a.id}-${c.b.id}`, where: `${tag(project, c.a.id)} ↔ ${tag(project, c.b.id)} · ${c.a.name} / ${c.b.name}`, type: c.miter ? 'פינה · גרונג 45°' : 'פינה · חיבור ישר', at: 'בפינה', len: Math.hypot(c.x2 - c.x1, c.y2 - c.y1), note: c.miter ? 'חיתוך אלכסוני בשני החלקים' : '', focus: seamFocus(`c-${c.a.id}-${c.b.id}`, [c.x1, c.y1], [c.x2, c.y2], along([c.x2 - c.x1, c.y2 - c.y1], outOf(c.a), outOf(c.b))) });
+  for (const c of corners(project)) rows.push({ key: `c-${c.a.id}-${c.b.id}`, where: `${tag(project, c.a.id)} ↔ ${tag(project, c.b.id)} · ${c.a.name} / ${c.b.name}`, type: c.miter ? 'פינה · גרונג 45°' : 'פינה · חיבור ישר', at: 'בפינה', len: Math.hypot(c.x2 - c.x1, c.y2 - c.y1), note: [c.miter ? 'חיתוך אלכסוני בשני החלקים' : '', nest?.corners?.some((v) => v.b === c.b.id && v.a === c.a.id && v.status === 'on') ? (nest.corners.find((v) => v.b === c.b.id)!.mode === 'fold' ? 'גיד רציף: הרגל מהלוח המראה (בוק־מאץ׳)' : 'גיד רציף: נחתכים צמודים באותו לוח') : ''].filter(Boolean).join(' · '), focus: seamFocus(`c-${c.a.id}-${c.b.id}`, [c.x1, c.y1], [c.x2, c.y2], along([c.x2 - c.x1, c.y2 - c.y1], outOf(c.a), outOf(c.b))) });
   for (const w of project.pieces.filter((q) => q.kind === 'waterfall' && q.host)) { const h = project.pieces.find((q) => q.id === w.host); if (h) rows.push({ key: `w-${w.id}`, where: `${tag(project, h.id)} ↔ ${tag(project, w.id)} · ${h.name} / ${w.name}`, type: 'מפל · גרונג 45°', at: `צד ${SIDE_HE[w.side!]}`, len: w.w, note: 'המשך גיד מהמשטח למפל', focus: fallFocus(`w-${w.id}`, h, w.side!, outOf(h)) }); }
   // חיפוי עם חלון: חיבור אנכי בכל צד של החלון (הפס שמתחת לחלון / מעליו הוא חתיכה נפרדת)
   for (const q of project.pieces.filter((x) => x.kind === 'splash')) {
@@ -60,7 +60,7 @@ export function CutList({ project, nest, stoneName }: { project: Project; nest: 
       {project.pieces.map((p, i) => { const cuts = project.cutouts.filter((c) => c.pieceId === p.id), ap = !isVertical(p) && p.aprons.length ? Math.max(0, apronOf(project, p)) : 0; return (
         <tr key={p.id}><td><b className="mono">{letter(i)}</b></td><td>{p.name}</td><td className="mono">{mm(p.w)} × {mm(p.h)}</td><td className="mono">{segs(p)}</td>
           <td>{ap ? `גרונג ${ap} · ${p.aprons.map((s) => SIDE_HE[s]).join(', ')}` : isVertical(p) ? '—' : 'ישר'}</td>
-          <td>{cuts.map((c) => `${c.name || CUT_HE[c.kind]}${c.built ? ' בנוי' : ''} ${c.round ? `Ø${mm(c.w)}` : `${mm(c.w)}×${mm(c.h)}`} @ ${mm(c.x)},${mm(c.y)}`).join(' · ') || '—'}</td>
+          <td>{cuts.map((c) => `${c.name || CUT_HE[c.kind]}${c.built ? ' בנוי' : ''} ${c.round ? `Ø${mm(c.w)}` : `\u200E${mm(c.w)}×${mm(c.h)}`} @ ${mm(c.x)},${mm(c.y)}\u200E`).join(' · ') || '—'}</td>
           <td>{p.grainLock ? 'נעול' : 'חופשי'}</td>
           <td>{[partsOf(p).length > 1 ? `${partsOf(p).length} חתיכות: ${partsOf(p).map((r) => `\u200E${tag(project, p.id)}${r.n} ${mm(r.w)}×${mm(r.h)}\u200E`).join(' · ')}` : '', p.chamfers?.length ? `צורה קטומה: ${p.chamfers.map((c) => `נשאר ${mm(p.w - c.x)}/${mm(p.h - c.y)}`).join(', ')}` : p.outline ? 'צורה לא מלבנית (לפי DXF)' : '', p.kind === 'waterfall' ? 'גרונג 45° למשטח' : '', p.corner === 'miter' ? 'פינה 45°' : ''].filter(Boolean).join(' · ') || '—'}</td></tr>); })}
       <tr className="sum"><td /><td>{project.pieces.length} חלקים · {stoneName} · {project.thickness} מ"מ</td><td /><td /><td /><td>{project.cutouts.length} פתחים</td><td /><td /></tr>
@@ -85,7 +85,7 @@ export function SlabTable({ project, nest, slab }: { project: Project; nest: Nes
     <table className="parts tight"><thead><tr><th>חלק</th><th>מידה על הלוח</th><th>X</th><th>Y</th><th>כיוון</th></tr></thead><tbody>
       {body.map((pl) => { const p = project.pieces.find((q) => q.id === pl.pieceId); return <tr key={pl.key}><td><b className="mono">{tag(project, pl.pieceId)}{pl.segs > 1 ? pl.seg + 1 : ''}</b> {p?.name}{pl.attached ? ' · צמוד למשטח' : ''}</td><td className="mono">{mm(pl.body.w)}×{mm(pl.body.h)}{pl.strips.length ? ` +${pl.strips.length} קנט` : ''}</td><td className="mono">{mm(pl.body.x)}</td><td className="mono">{mm(pl.body.y)}</td><td>{plTurn(pl) ? `מסובב ${plTurn(pl) * 90}°` : 'לאורך'}</td></tr>; })}
       {other.map((pl) => <tr key={pl.key}><td>{pl.extra || `קנט ${SIDE_HE[pl.stripOf!]}`} · <span className="mono">{tag(project, pl.pieceId)}</span></td><td className="mono">{mm(pl.block.w)}×{mm(pl.block.h)}</td><td className="mono">{mm(pl.block.x)}</td><td className="mono">{mm(pl.block.y)}</td><td>—</td></tr>)}
-      <tr className="sum"><td>לוח {slab + 1} · {cm(s.w)}×{cm(s.h)} ס"מ</td><td>ניצולת {s.used}%</td><td /><td /><td /></tr>
+      <tr className="sum"><td>לוח {slab + 1} · {'\u200E'}{cm(s.w)}×{cm(s.h)}{'\u200E'} ס"מ</td><td>ניצולת {s.used}%</td><td /><td /><td /></tr>
     </tbody></table>
   );
 }
@@ -132,6 +132,9 @@ export function useJointShots(project: Project | null, nest: NestResult | null, 
     if (!focus.length) { setShots({}); return; }
     setBusy(true);
     const t = setTimeout(async () => {
+      // קודם ההדמיה החיה מופיעה, ורק אחריה התקריבים: שניהם כבדים, ובטלפון חלש הם נלחמים על אותו מעבד
+      if (document.querySelector('.view canvas:not([data-drawn])')) await new Promise((r) => { addEventListener('bs-3d-drawn', r, { once: true }); setTimeout(r, 60000); });
+      if (!live) return;
       const { renderJoints } = await import('./render');
       const s = await renderJoints(project, nest, stoneUrl, focus, W, H, finish); if (live) { setShots(s); setBusy(false); }
     }, 700);

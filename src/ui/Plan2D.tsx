@@ -1,6 +1,6 @@
 // עורך התוכנית: מבט על חי. גרירת חלקים ופתחים, ידיות לשינוי מידות, מידות שנערכות ישירות על השרטוט.
 import { PointerEvent as RPE, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { apronOf, bowlSplit, CUT_HE, Cutout, Piece, Project, Side, bounds, corners, reshape, hostEdge, isVertical, letter, longIsX } from '../core/model';
+import { apronOf, bowlSplit, CUT_HE, Cutout, Piece, Project, Side, bounds, corners, reshape, hostEdge, isVertical, letter, longIsX, miterLead, miterShape, pieceLen, pieceWid } from '../core/model';
 import { isBody, segLocal, slabToLocalMatrix } from '../core/nesting';
 import { useStore } from '../store';
 import { Icon } from './icons';
@@ -57,6 +57,8 @@ export function Plan2D() {
 
   const v = view || { x: -500, y: -500, w: 5000 }, k = v.w / size.w, vh = k * size.h;
   const flat = project.pieces.filter((p) => !isVertical(p)), byId = useMemo(() => new Map(project.pieces.map((p) => [p.id, p])), [project.pieces]);
+  // night-corner: צורת החלק אחרי חיתוך הגרונג בפינה (המשטח בלי המשולש, הרגל איתו)
+  const pathOf = (p: Piece) => { const m = p.outline ? null : miterShape(project, p); return m && m.length > 2 ? `M${m.map((q) => `${q.x},${q.y}`).join('L')}Z` : path(p); };
   const bad = useMemo(() => new Set(issues.filter((i) => i.level !== 'tip' && i.cutoutId).map((i) => i.cutoutId)), [issues]);
   const toMm = (e: { clientX: number; clientY: number }) => { const r = svg.current!.getBoundingClientRect(); return { x: v.x + (e.clientX - r.left) * k, y: v.y + (e.clientY - r.top) * k }; };
   const snap = (val: number, targets: number[], step = 10) => { const t = targets.find((t) => Math.abs(t - val) < 9 * k); return t ?? Math.round(val / step) * step; };
@@ -185,8 +187,8 @@ export function Plan2D() {
         <defs>
           <pattern id="dots" width="100" height="100" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r={1.1 * k} fill="rgba(27,26,24,.22)" /></pattern>
           <pattern id="wall" width={7 * k} height={7 * k} patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width={7 * k} height={7 * k} fill="#d8d0c3" /><line x1="0" y1="0" x2="0" y2={7 * k} stroke="#b9ae9c" strokeWidth={2 * k} /></pattern>
-          {flat.map((p) => <clipPath key={p.id} id={`o-${p.id}`}><path d={path(p)} /></clipPath>)}
-          {flat.flatMap((p) => placements(p.id).map((pl) => { const s = segLocal(p, pl); return <clipPath key={`${p.id}-${pl.seg}`} id={`s-${p.id}-${pl.seg}`}><rect x={s.x} y={s.y} width={s.w} height={s.h} /></clipPath>; }))}
+          {flat.map((p) => <clipPath key={p.id} id={`o-${p.id}`}><path d={pathOf(p)} /></clipPath>)}
+          {flat.flatMap((p) => placements(p.id).map((pl) => { const s0 = segLocal(p, pl), lx = longIsX(p), ex = p.corner === 'miter' && !miterLead(project, p) && (lx ? s0.x + s0.w : s0.y + s0.h) >= pieceLen(p) - 0.5 ? pieceWid(p) : 0, s = ex ? (lx ? { ...s0, w: s0.w + ex } : { ...s0, h: s0.h + ex }) : s0; return <clipPath key={`${p.id}-${pl.seg}`} id={`s-${p.id}-${pl.seg}`}><rect x={s.x} y={s.y} width={s.w} height={s.h} /></clipPath>; }))}
         </defs>
         <rect x={v.x} y={v.y} width={v.w} height={vh} fill="url(#dots)" />
 
@@ -197,11 +199,11 @@ export function Plan2D() {
           const on = sel?.type === 'piece' && sel.id === p.id, pls = placements(p.id), idx = project.pieces.indexOf(p);
           return (
             <g key={p.id} transform={`translate(${p.x},${p.y})`}>
-              <path d={path(p)} fill="rgba(0,0,0,.18)" transform={`translate(0,${7 * k})`} style={{ filter: `blur(${5 * k}px)` }} />
+              <path d={pathOf(p)} fill="rgba(0,0,0,.18)" transform={`translate(0,${7 * k})`} style={{ filter: `blur(${5 * k}px)` }} />
               <g clipPath={`url(#o-${p.id})`} onPointerDown={(e) => { select({ type: 'piece', id: p.id }); down(e, { kind: 'piece', id: p.id, ...(() => { const m = toMm(e); return { mx: m.x, my: m.y }; })(), ox: p.x, oy: p.y, moved: false }); }} style={{ cursor: 'move' }}>
-                <path d={path(p)} fill="#e9e4da" />
+                <path d={pathOf(p)} fill="#e9e4da" />
                 {pls.map((pl) => <g key={pl.seg} clipPath={`url(#s-${p.id}-${pl.seg})`}><image href={stone.url} width={project.slabW} height={project.slabH} preserveAspectRatio="none" transform={slabToLocalMatrix(p, pl) + (project.bookmatch === 'yes' && pl.slab % 2 ? ` translate(${project.slabW},0) scale(-1,1)` : '')} /></g>)}
-                {!pls.length && <path d={path(p)} fill="rgba(229,72,77,.25)" />}
+                {!pls.length && <path d={pathOf(p)} fill="rgba(229,72,77,.25)" />}
               </g>
               {/* חיבורים: אפשר לגרור את הקו כדי להזיז את החיבור */}
               {(() => { const js = (nest?.joints || []).filter((j) => j.pieceId === p.id).map((j) => j.at).sort((a, b) => a - b), lx = longIsX(p); return js.map((at, n) => (
@@ -210,8 +212,8 @@ export function Plan2D() {
                   <line x1={lx ? at : 0} y1={lx ? 0 : at} x2={lx ? at : p.w} y2={lx ? p.h : at} stroke="var(--cut)" strokeWidth={2 * k} strokeDasharray={`${7 * k} ${5 * k}`} pointerEvents="none" />
                   <circle cx={lx ? at : p.w / 2} cy={lx ? p.h / 2 : at} r={7 * k} fill="#fff" stroke="var(--cut)" strokeWidth={2 * k} />
                 </g>)); })()}
-              <path d={path(p)} fill="none" stroke={on ? 'var(--sand)' : 'rgba(27,26,24,.55)'} strokeWidth={(on ? 2.6 : 1.1) * k} pointerEvents="none" />
-              {on && <path d={path(p)} fill="none" stroke="var(--sand)" strokeOpacity=".28" strokeWidth={9 * k} pointerEvents="none" />}
+              <path d={pathOf(p)} fill="none" stroke={on ? 'var(--sand)' : 'rgba(27,26,24,.55)'} strokeWidth={(on ? 2.6 : 1.1) * k} pointerEvents="none" />
+              {on && <path d={pathOf(p)} fill="none" stroke="var(--sand)" strokeOpacity=".28" strokeWidth={9 * k} pointerEvents="none" />}
               {/* פתחים */}
               {project.cutouts.filter((c) => c.pieceId === p.id).map((c) => <CutoutShape key={c.id} c={c} k={k} host={p} on={sel?.type === 'cutout' && sel.id === c.id} bad={bad.has(c.id)}
                 onDown={(e) => { select({ type: 'cutout', id: c.id }); const m = toMm(e); down(e, { kind: 'cut', id: c.id, mx: m.x, my: m.y, ox: c.x, oy: c.y }); }} />)}

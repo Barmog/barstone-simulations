@@ -2,7 +2,7 @@
 import { nest as nestOf } from './nesting';
 import { slabSavings } from './savings';
 import { CUT_HE, Cutout, Piece, Project, cornerExt, corners as cornersOf, isVertical, longIsX, pieceLen, pieceWid, piece as mkPiece, SIDE_HE, Side } from './model';
-import { NestResult } from './nesting';
+import { CornerVein, NestResult } from './nesting';
 
 export interface Issue {
   id: string;
@@ -22,6 +22,20 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const patchCut = (id: string, fn: (c: Cutout) => Partial<Cutout>) => (p: Project): Project => ({ ...p, cutouts: p.cutouts.map((c) => (c.id === id ? { ...c, ...fn(c) } : c)) });
 const patchPiece = (id: string, fn: (q: Piece) => Partial<Piece>) => (p: Project): Project => ({ ...p, pieces: p.pieces.map((q) => (q.id === id ? { ...q, ...fn(q) } : q)) });
 
+const slabsHe = (n: number) => (n === 1 ? 'לוח אחד' : `${n} לוחות`);
+/** גיד רציף בפינת L: האם הגיד ממשיך מהמשטח אל הרגל בפריסה האמיתית, ואם לא — למה ומה אפשר לעשות. */
+export function cornerVeinIssue(p: Project, nest: NestResult, c: CornerVein): Issue | null {
+  const leg = p.pieces.find((q) => q.id === c.b), main = p.pieces.find((q) => q.id === c.a); if (!leg || !main) return null;
+  const id = `corner-vein-${leg.id}`, how = c.mode === 'fold' ? `"${leg.name}" נחתך מהלוח המראה (בוק־מאץ׳), בדיוק במקום שמשקף את "${main.name}" סביב קו החיבור — הגיד נפתח כמו ספר על הקו ולא נקטע` : `"${leg.name}" נחתך צמוד ל"${main.name}" באותו לוח, כך שהגיד ממשיך ישר מעבר לחיבור (רק עובי המסור ביניהם; ברגל הגיד רץ לרוחב)`;
+  if (c.status === 'on') return { id, level: 'tip', pieceId: leg.id, title: `הגיד ממשיך סביב הפינה · "${leg.name}"`, detail: `${how}.${c.extra ? ` זה מוסיף ${slabsHe(c.extra)}, לפי הבחירה.` : ' בלי לוח נוסף.'}`, fix: c.extra ? { label: 'העדף חיסכון בלוחות', apply: (pr) => ({ ...pr, cornerVein: undefined, manual: undefined }) } : undefined };
+  if (c.status === 'costs') return { id, level: 'tip', pieceId: leg.id, title: `גיד רציף בפינה מוסיף ${slabsHe(c.extra || 1)} · "${leg.name}"`, detail: `אפשר: ${how}. אבל זה דורש ${nest.metrics.slabs + (c.extra || 1)} לוחות במקום ${nest.metrics.slabs}, ולכן כרגע נבחר החיסכון.`, fix: { label: `גיד רציף בפינה (+${slabsHe(c.extra || 1)})`, apply: (pr) => ({ ...pr, cornerVein: 'always', manual: undefined }) } };
+  if (c.status !== 'impossible') return null;
+  const bm = p.bookmatch === 'yes', title = `בפינה של "${leg.name}" הגיד לא ימשיך`;
+  if (bm && !c.miter) return { id, level: 'tip', pieceId: leg.id, title, detail: 'בחיבור ישר הרגל הייתה צריכה לשבת על הלוח בניצב למשטח, והיא ארוכה מדי לכך. בגרונג 45° הרגל נחתכת לאורך הלוח המראה, והגיד נפתח כמו ספר סביב הפינה.', fix: { label: 'החלף לגרונג 45°', apply: patchPiece(leg.id, () => ({ corner: 'miter' })) } };
+  if (bm) return { id, level: 'tip', pieceId: leg.id, title, detail: 'אין בלוח המראה מקום פנוי שמשקף את המשטח (למשל כשפינה אחרת כבר משתמשת בו). אפשר לסדר ידנית על הלוחות.' };
+  return { id, level: 'tip', pieceId: leg.id, title, detail: c.miter ? 'בגרונג 45° הגיד ממשיך סביב הפינה רק בדגם בוק־מאץ׳: הרגל נחתכת מהלוח המראה. בלוח רגיל שני החלקים נחתכים משני מקומות שונים בלוח.' : 'כדי שהגיד ימשיך בחיבור ישר, המשטח והרגל צריכים להיחתך מלוח אחד בצורת L, וה-L הזה גדול מהלוח. בדגם בוק־מאץ׳ עם גרונג 45° הגיד נפתח כמו ספר סביב הפינה.' };
+}
+
 export function check(p: Project, nest: NestResult): Issue[] {
   const out: Issue[] = [];
   const byId = Object.fromEntries(p.pieces.map((q) => [q.id, q]));
@@ -32,7 +46,7 @@ export function check(p: Project, nest: NestResult): Issue[] {
     const q = byId[u.pieceId]; if (!q) continue;
     out.push({
       id: `fit-${q.id}`, level: 'error', pieceId: q.id, title: `"${q.name}" לא נכנס בלוח`,
-      detail: `החלק ${u.len}×${u.wid} מ"מ (כולל קנט) גדול מלוח ${p.slabW}×${p.slabH}. ${q.grainLock ? 'כיוון הגיד נעול, ולכן אי אפשר לסובב אותו.' : ''}`,
+      detail: `החלק \u200E${u.len}×${u.wid}\u200E מ"מ (כולל קנט) גדול מלוח \u200E${p.slabW}×${p.slabH}\u200E. ${q.grainLock ? 'כיוון הגיד נעול, ולכן אי אפשר לסובב אותו.' : ''}`,
       fix: q.grainLock ? { label: 'שחרר את כיוון הגיד', apply: patchPiece(q.id, () => ({ grainLock: false })) } : undefined,
     });
   }
@@ -41,7 +55,7 @@ export function check(p: Project, nest: NestResult): Issue[] {
   for (let i = 0; i < flat.length; i++) for (let j = i + 1; j < flat.length; j++) {
     const a = flat[i], b = flat[j];
     const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-    if (ox > 2 && oy > 2) out.push({ id: `ov-${a.id}-${b.id}`, level: 'error', pieceId: b.id, title: `"${a.name}" ו"${b.name}" חופפים`, detail: `יש חפיפה של ${Math.round(ox)}×${Math.round(oy)} מ"מ בתוכנית. גררו אחד מהם או תקנו מידות.` });
+    if (ox > 2 && oy > 2) out.push({ id: `ov-${a.id}-${b.id}`, level: 'error', pieceId: b.id, title: `"${a.name}" ו"${b.name}" חופפים`, detail: `יש חפיפה של \u200E${Math.round(ox)}×${Math.round(oy)}\u200E מ"מ בתוכנית. גררו אחד מהם או תקנו מידות.` });
   }
 
   // --- פתחים ---
@@ -54,7 +68,7 @@ export function check(p: Project, nest: NestResult): Issue[] {
     if (c.kind === 'window') {
       // חלון בחיפוי: צריך פס אבן בכל צד; פס צר נשבר בחיתוך ובהובלה
       const sides = [['משמאל', c.x], ['מימין', q.w - c.x - c.w], ['למעלה', c.y], ['למטה (מעל המשטח)', q.h - c.y - c.h]] as const;
-      if (c.w >= q.w - 2 * RIM || c.h >= q.h) { out.push({ id: `win-big-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: 'החלון גדול מהחיפוי', detail: `חלון ${c.w}×${c.h} מ"מ לא נכנס בחיפוי ${q.w}×${q.h}.` }); continue; }
+      if (c.w >= q.w - 2 * RIM || c.h >= q.h) { out.push({ id: `win-big-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: 'החלון גדול מהחיפוי', detail: `חלון \u200E${c.w}×${c.h}\u200E מ"מ לא נכנס בחיפוי ${q.w}×${q.h}.` }); continue; }
       for (const [where, v] of sides) {
         if (v <= 0) continue; // חלון שמגיע עד הקצה (למשל עד התקרה) — אין פס, וזה בסדר
         if (v < RIM) out.push({ id: `win-${where}-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: `פס אבן של ${Math.round(v)} מ"מ ${where} לחלון`, detail: 'פס צר מ-5 ס"מ נשבר בחיתוך ובהובלה. מזיזים את החלון, מגדילים אותו עד הקצה, או מקטינים.' });
@@ -71,7 +85,7 @@ export function check(p: Project, nest: NestResult): Issue[] {
       if (b0 < 25 || b0 + bLen > wid - 25 || a0 < 25 || a0 + aLen > len - 25) out.push({ id: `hole-${c.id}`, level: 'warn', cutoutId: c.id, pieceId: q.id, title: `${name} קרוב מדי לקצה`, detail: 'נדרשים לפחות 25 מ"מ אבן סביב קידוח כדי שלא ייסדק.', fix: { label: 'הזז פנימה', apply: patchCut(c.id, () => ({ ...setAlong(clamp(a0, 25, len - aLen - 25)), ...setAcross(clamp(b0, 25, wid - bLen - 25)) })) } });
       continue;
     }
-    if (aLen > len - 2 * END || bLen > wid - 2 * 20) { out.push({ id: `big-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: `ה${name} גדול מהחלק`, detail: `פתח ${aLen}×${bLen} מ"מ לא נכנס ב"${q.name}" (${len}×${wid}). צריך משטח עמוק יותר או ${name} קטן יותר.` }); continue; }
+    if (aLen > len - 2 * END || bLen > wid - 2 * 20) { out.push({ id: `big-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: `ה${name} גדול מהחלק`, detail: `פתח \u200E${aLen}×${bLen}\u200E מ"מ לא נכנס ב"${q.name}" (${len}×${wid}). צריך משטח עמוק יותר או ${name} קטן יותר.` }); continue; }
     if (a0 < END || a0 + aLen > len - END) out.push({ id: `end-${c.id}`, level: 'warn', cutoutId: c.id, pieceId: q.id, title: `ה${name} קרוב מדי לקצה המשטח`, detail: `נשארים פחות מ-${END / 10} ס"מ אבן בצד — נקודת שבר בהובלה ובהתקנה.`, fix: { label: `הזז ל-${END / 10} ס"מ מהקצה`, apply: patchCut(c.id, () => setAlong(clamp(a0, END, len - aLen - END))) } });
     const front = wid - b0 - bLen;
     if (b0 < RIM || front < RIM) out.push({ id: `rim-${c.id}`, level: 'warn', cutoutId: c.id, pieceId: q.id, title: `רצועת אבן צרה ליד ה${name}`, detail: `נשארים ${Math.round(Math.min(b0, front))} מ"מ בלבד ${b0 < front ? 'מאחורי' : 'לפני'} הפתח. מומלץ לפחות ${RIM} מ"מ, אחרת הרצועה נשברת.`, fix: bLen + 2 * RIM <= wid ? { label: 'מרכז את הפתח', apply: patchCut(c.id, () => setAcross((wid - bLen) / 2)) } : undefined });
@@ -109,7 +123,8 @@ export function check(p: Project, nest: NestResult): Issue[] {
     const opt = (['sink', 'cooktop'] as const).find((k) => p.cutouts.some((c) => c.pieceId === q.id && c.kind === k));
     out.push({ id: `j-${q.id}-${j.at}`, level: 'tip', pieceId: q.id, title: `חיבור ב"${q.name}"`, detail: `החלק (${pieceLen(q) / 10} ס"מ) ארוך מהלוח, ולכן יש חיבור ב-${Math.round(j.at / 10)} ס"מ. ${opt ? `בדרך כלל עדיף חיבור במרכז ה${CUT_HE[opt]} — שם הוא הכי קצר.` : 'שני המקטעים נחתכים ברצף מאותו לוח.'}`, fix: opt ? { label: `חיבור במרכז ה${CUT_HE[opt]}`, apply: patchPiece(q.id, () => ({ joint: opt })) } : undefined });
   }
-  for (const c of cornersOf(p)) out.push({ id: `corner-${c.b.id}`, level: 'tip', pieceId: c.b.id, title: `חיבור פינה ${c.miter ? 'בגרונג 45°' : 'ישר'} · "${c.b.name}"`, detail: c.miter ? 'החיבור יוצא באלכסון מהפינה הפנימית לחיצונית. נראה יוקרתי וממשיך את הגיד סביב הפינה, אבל צורך יותר אבן.' : 'החיבור ישר לאורך קצה המשטח. חסכוני ופשוט; באבן עם גיד בולט שווה לשקול 45°.', fix: { label: c.miter ? 'החלף לחיבור ישר' : 'החלף ל-45°', apply: patchPiece(c.b.id, () => ({ corner: c.miter ? 'butt' : 'miter' })) } });
+  for (const c of cornersOf(p)) out.push({ id: `corner-${c.b.id}`, level: 'tip', pieceId: c.b.id, title: `חיבור פינה ${c.miter ? 'בגרונג 45°' : 'ישר'} · "${c.b.name}"`, detail: c.miter ? 'החיבור יוצא באלכסון מהפינה הפנימית לחיצונית. נראה יוקרתי, אבל צורך יותר אבן. הגיד ממשיך סביב הפינה כשהרגל נחתכת מהלוח המראה (דגם בוק־מאץ׳).' : 'החיבור ישר לאורך קצה המשטח. חסכוני ופשוט; באבן עם גיד בולט שווה לשקול 45°.', fix: { label: c.miter ? 'החלף לחיבור ישר' : 'החלף ל-45°', apply: patchPiece(c.b.id, () => ({ corner: c.miter ? 'butt' : 'miter' })) } });
+  for (const c of nest.corners || []) { const it = cornerVeinIssue(p, nest, c); if (it) out.push(it); }
   if (p.pieces.length && (p.bookmatch || 'unknown') === 'unknown' && (nest.joints.length || nest.slabs.length > 1)) out.push({ id: 'bm', level: 'tip', title: 'לוודא: האם הדגם בוק־מאץ׳?', detail: 'יש חיבורים או יותר מלוח אחד. אם הדגם מגיע בוק־מאץ׳ אפשר להתאים גידים בין הלוחות. מסמנים בשלב "אבן".' });
 
   // --- הצעות עיצוב ---

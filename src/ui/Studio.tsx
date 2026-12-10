@@ -9,7 +9,7 @@ import { LeftPanel, RightPanel, STEPS } from './Panels';
 import { Plan2D } from './Plan2D';
 import { Slabs } from './Slabs';
 import { View3D } from './View3D';
-import { Tour, tourSeen } from './Tour';
+import { MISSIONS, Tour, tourSeen } from './Tour';
 
 const SAVE_HE = { saved: 'נשמר', dirty: 'שומר…', saving: 'שומר…', error: 'השמירה נכשלה' };
 
@@ -79,7 +79,7 @@ export function Studio({ id }: { id: string }) {
         <span className="sp" />
         <div className="pill"><button title="ביטול (Ctrl+Z)" aria-label="ביטול" disabled={!canUndo} style={{ opacity: canUndo ? 1 : 0.35 }} onClick={undo}><Icon.undo /><span>ביטול</span></button><button title="חזרה (Ctrl+Shift+Z)" aria-label="חזרה" disabled={!canRedo} style={{ opacity: canRedo ? 1 : 0.35 }} onClick={redo}><Icon.redo /><span>חזרה</span></button></div>
         <button className="btn sm" data-tour="share" onClick={() => setShare(true)} title="קישור ללקוח: תלת־ממד, בחירת גיד ואישור בחתימה">שליחה ללקוח</button>
-        {!mobile && <button className={`btn sm ${hello ? 'tour-hello' : ''}`} onClick={() => { setHello(false); setTour(true); }} title="סיור מודרך: עשר משימות קצרות שמלמדות את כל המערכת">מדריך</button>}
+        {!mobile && <button className={`btn sm ${hello ? 'tour-hello' : ''}`} onClick={() => { setHello(false); setTour(true); }} title={`סיור מודרך: ${MISSIONS.length} משימות קצרות שמלמדות את כל המערכת`}>מדריך</button>}
         {!mobile && <div className="pill">{([['split', 'מפוצל'], ['plan', 'שרטוט'], ['3d', 'תלת־ממד']] as const).map(([k, v]) => <button key={k} className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{v}</button>)}</div>}
       </header>
       {share && <ShareModal orderId={order.id} title={order.title} phone={customer?.phone} onClose={() => setShare(false)} />}

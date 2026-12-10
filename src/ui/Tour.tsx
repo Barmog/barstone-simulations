@@ -4,16 +4,21 @@ import { Project, isVertical } from '../core/model';
 import { Step, useStore } from '../store';
 
 interface Ctx { project: Project; step: Step; start: Project; shared: boolean; sel: boolean }
-interface Mission { id: string; title: string; text: string; why: string; target: string; needStep?: Step; done: (c: Ctx) => boolean }
+interface Mission { id: string; title: string; text: string; why: string; /** סלקטורים לפי סדר עדיפות, מופרדים ב-|| */ target: string; needStep?: Step; done: (c: Ctx) => boolean }
 
 const flatSize = (p: Project) => p.pieces.filter((q) => !isVertical(q)).map((q) => `${q.w}x${q.h}`).join(',');
 const splashH = (p: Project) => p.pieces.filter((q) => q.kind === 'splash').map((q) => `${q.w}x${q.h}`).join(',');
+const kantH = (p: Project) => p.pieces.map((q) => q.apronH ?? '').join(',');
+const sinkSig = (p: Project) => p.cutouts.filter((x) => x.kind === 'sink').map((x) => `${!!x.built}/${x.bowls || ''}/${x.bigSide || ''}/${x.bigW || ''}`).join(',');
+const builtDouble = (p: Project) => p.cutouts.some((x) => x.kind === 'sink' && x.built && x.bowls === 'ls' && x.bigSide);
 
 export const MISSIONS: Mission[] = [
   { id: 'stone', title: 'בוחרים אבן', text: 'לחצו על אחד הדגמים ברשימה. המטבח יתלבש עליו מיד.', why: 'מתחילים מהאבן כי הגיד והלוח קובעים איך המטבח ייחתך.', target: '.stonegrid', needStep: 'stone', done: (c) => c.project.stoneId != null && c.project.stoneId !== c.start.stoneId },
   { id: 'bm', title: 'עונים על בוק־מאץ׳', text: 'שואלים את הלקוח: רוצים שהגיד ימשיך כמו מראה בין שני לוחות? בחרו כן או לא.', why: 'בוק־מאץ׳ יפה יותר, ולפעמים מוסיף לוח. המערכת תגיד לכם אם כן.', target: '[data-tour="bm"]', needStep: 'stone', done: (c) => c.project.bookmatch === 'yes' || c.project.bookmatch === 'no' },
   { id: 'dims', title: 'עוברים למידות', text: 'לחצו על שלב "מידות" בסרגל למעלה.', why: 'הסרגל הוא מפת הדרכים: חמישה שלבים לפי הסדר, ואפשר תמיד לחזור אחורה.', target: '.steps button:nth-child(2)', done: (c) => c.step === 'dims' },
   { id: 'size', title: 'משנים מידה', text: 'לחצו על משטח בשרטוט, ואז גררו ידית לבנה או לחצו על המספר השחור והקלידו מידה בס"מ.', why: 'כל שינוי מעדכן מיד את התלת־ממד, את הלוחות ואת המטר הרץ.', target: '.center .view', needStep: 'dims', done: (c) => flatSize(c.project) !== flatSize(c.start) },
+  { id: 'kant', title: 'גובה קנט לחלק אחד', text: 'לחצו על האי בשרטוט. בפאנל, תחת "גובה הקנט בחלק הזה", בחרו גובה בס"מ, למשל 15 לאי. אם השדה לא מופיע, סמנו קודם צד ב"קנט בצדדים".', why: 'הקנט הוא העובי שרואים בשפת המשטח. אפשר אי עם קנט 15 ומשטח עם 4, והגובה נכנס לחישוב הלוחות והמחיר.', target: '[data-tour="kant"] || [data-tour="piece"] || .center .view', needStep: 'dims', done: (c) => kantH(c.project) !== kantH(c.start) && c.project.pieces.some((q) => q.apronH != null) },
+  { id: 'sink', title: 'כיור בנוי כפול', text: 'לחצו על הכיור בשרטוט. ב"סוג הכיור" בחרו "בנוי מאבן", ב"קערות" בחרו "כפול גדול + קטן", ואז את הצד של התא הגדול.', why: 'הצד נקבע כשעומדים מול הכיור. שואלים את הלקוח איפה נוח לו לשטוף סירים, כי המפעל חותך בדיוק לפי זה.', target: '[data-tour="sink"] || .center .view', needStep: 'dims', done: (c) => builtDouble(c.project) && sinkSig(c.project) !== sinkSig(c.start) },
   { id: 'design', title: 'מעצבים את החדר', text: 'עברו לשלב "עיצוב" ובחרו צבע ארונות או ריצוף.', why: 'לקוח שרואה את המטבח שלו, עם הארונות שלו, סוגר מהר יותר.', target: '.steps button:nth-child(3)', done: (c) => c.step === 'design' },
   { id: 'splash', title: 'מוסיפים חיפוי קיר', text: 'בפאנל, תחת "חיפוי קיר", בחרו גובה: 60 ס"מ, עד הארונות או עד התקרה.', why: 'החיפוי נחתך צמוד למשטח באותו לוח, ולכן הגיד ממשיך ממנו אל הקיר.', target: '[data-tour="splash"]', needStep: 'design', done: (c) => splashH(c.project) !== splashH(c.start) && c.project.pieces.some((q) => q.kind === 'splash') },
   { id: 'window', title: 'חלון בחיפוי', text: 'חזרו לשלב "מידות". החיפוי פרוס בשרטוט מעל המשטח: לחצו עליו, ואז "+ חלון" בפאנל. את החלון אפשר לגרור.', why: 'חלון רגיל: מטר על מטר, 15 ס"מ מעל המשטח. הארונות העליונים יורדים לבד מעליו.', target: '.center .view', needStep: 'dims', done: (c) => c.project.cutouts.filter((x) => x.kind === 'window').length > c.start.cutouts.filter((x) => x.kind === 'window').length },
@@ -42,14 +47,14 @@ export function Tour({ onClose }: { onClose: () => void }) {
   // הטבעת סביב היעד עוקבת אחריו גם כשהמסך משתנה
   useLayoutEffect(() => {
     if (won) return setBox(null);
-    const tick = () => { const el = document.querySelector(m.target); setBox(el ? el.getBoundingClientRect() : null); };
+    const tick = () => { const el = m.target.split('||').map((t) => document.querySelector(t.trim())).find(Boolean); setBox(el ? el.getBoundingClientRect() : null); };
     tick(); const t = setInterval(tick, 300); return () => clearInterval(t);
   }, [m.target, won, step]);
 
   const wrongStep = m.needStep && m.needStep !== step;
   if (won) return <div className="tour-win" role="dialog" aria-label="סיום המדריך">
     <Confetti />
-    <div className="tour-card win"><div className="tour-medal">✓</div><h3>סיימתם את המדריך</h3><p>עברתם את כל הדרך: אבן, מידות, חיפוי, חלון, עיצוב, בדיקה ושליחה ללקוח. מכאן זה אותו דבר בכל הזמנה.</p><button className="btn primary" onClick={onClose}>יוצאים לעבוד</button></div>
+    <div className="tour-card win"><div className="tour-medal">✓</div><h3>סיימתם את המדריך</h3><p>עברתם את כל הדרך: אבן, מידות, קנט, כיור בנוי, עיצוב, חיפוי, חלון, בדיקה ושליחה ללקוח. מכאן זה אותו דבר בכל הזמנה.</p><button className="btn primary" onClick={onClose}>יוצאים לעבוד</button></div>
   </div>;
   return <>
     {box && <div className={`tour-ring ${pop ? 'ok' : ''}`} style={{ left: box.left - 6, top: box.top - 6, width: box.width + 12, height: box.height + 12 }} />}
