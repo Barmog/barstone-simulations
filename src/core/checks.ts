@@ -32,7 +32,7 @@ export function check(p: Project, nest: NestResult): Issue[] {
     const q = byId[u.pieceId]; if (!q) continue;
     out.push({
       id: `fit-${q.id}`, level: 'error', pieceId: q.id, title: `"${q.name}" לא נכנס בלוח`,
-      detail: `החלק ${u.len}×${u.wid} מ"מ (כולל קנט) גדול מלוח ${p.slabW}×${p.slabH}. ${q.grainLock ? 'כיוון הגיד נעול, ולכן אי אפשר לסובב אותו.' : ''}`,
+      detail: `החלק \u200E${u.len}×${u.wid}\u200E מ"מ (כולל קנט) גדול מלוח \u200E${p.slabW}×${p.slabH}\u200E. ${q.grainLock ? 'כיוון הגיד נעול, ולכן אי אפשר לסובב אותו.' : ''}`,
       fix: q.grainLock ? { label: 'שחרר את כיוון הגיד', apply: patchPiece(q.id, () => ({ grainLock: false })) } : undefined,
     });
   }
@@ -41,7 +41,7 @@ export function check(p: Project, nest: NestResult): Issue[] {
   for (let i = 0; i < flat.length; i++) for (let j = i + 1; j < flat.length; j++) {
     const a = flat[i], b = flat[j];
     const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-    if (ox > 2 && oy > 2) out.push({ id: `ov-${a.id}-${b.id}`, level: 'error', pieceId: b.id, title: `"${a.name}" ו"${b.name}" חופפים`, detail: `יש חפיפה של ${Math.round(ox)}×${Math.round(oy)} מ"מ בתוכנית. גררו אחד מהם או תקנו מידות.` });
+    if (ox > 2 && oy > 2) out.push({ id: `ov-${a.id}-${b.id}`, level: 'error', pieceId: b.id, title: `"${a.name}" ו"${b.name}" חופפים`, detail: `יש חפיפה של \u200E${Math.round(ox)}×${Math.round(oy)}\u200E מ"מ בתוכנית. גררו אחד מהם או תקנו מידות.` });
   }
 
   // --- פתחים ---
@@ -54,7 +54,7 @@ export function check(p: Project, nest: NestResult): Issue[] {
     if (c.kind === 'window') {
       // חלון בחיפוי: צריך פס אבן בכל צד; פס צר נשבר בחיתוך ובהובלה
       const sides = [['משמאל', c.x], ['מימין', q.w - c.x - c.w], ['למעלה', c.y], ['למטה (מעל המשטח)', q.h - c.y - c.h]] as const;
-      if (c.w >= q.w - 2 * RIM || c.h >= q.h) { out.push({ id: `win-big-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: 'החלון גדול מהחיפוי', detail: `חלון ${c.w}×${c.h} מ"מ לא נכנס בחיפוי ${q.w}×${q.h}.` }); continue; }
+      if (c.w >= q.w - 2 * RIM || c.h >= q.h) { out.push({ id: `win-big-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: 'החלון גדול מהחיפוי', detail: `חלון \u200E${c.w}×${c.h}\u200E מ"מ לא נכנס בחיפוי ${q.w}×${q.h}.` }); continue; }
       for (const [where, v] of sides) {
         if (v <= 0) continue; // חלון שמגיע עד הקצה (למשל עד התקרה) — אין פס, וזה בסדר
         if (v < RIM) out.push({ id: `win-${where}-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: `פס אבן של ${Math.round(v)} מ"מ ${where} לחלון`, detail: 'פס צר מ-5 ס"מ נשבר בחיתוך ובהובלה. מזיזים את החלון, מגדילים אותו עד הקצה, או מקטינים.' });
@@ -71,7 +71,7 @@ export function check(p: Project, nest: NestResult): Issue[] {
       if (b0 < 25 || b0 + bLen > wid - 25 || a0 < 25 || a0 + aLen > len - 25) out.push({ id: `hole-${c.id}`, level: 'warn', cutoutId: c.id, pieceId: q.id, title: `${name} קרוב מדי לקצה`, detail: 'נדרשים לפחות 25 מ"מ אבן סביב קידוח כדי שלא ייסדק.', fix: { label: 'הזז פנימה', apply: patchCut(c.id, () => ({ ...setAlong(clamp(a0, 25, len - aLen - 25)), ...setAcross(clamp(b0, 25, wid - bLen - 25)) })) } });
       continue;
     }
-    if (aLen > len - 2 * END || bLen > wid - 2 * 20) { out.push({ id: `big-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: `ה${name} גדול מהחלק`, detail: `פתח ${aLen}×${bLen} מ"מ לא נכנס ב"${q.name}" (${len}×${wid}). צריך משטח עמוק יותר או ${name} קטן יותר.` }); continue; }
+    if (aLen > len - 2 * END || bLen > wid - 2 * 20) { out.push({ id: `big-${c.id}`, level: 'error', cutoutId: c.id, pieceId: q.id, title: `ה${name} גדול מהחלק`, detail: `פתח \u200E${aLen}×${bLen}\u200E מ"מ לא נכנס ב"${q.name}" (${len}×${wid}). צריך משטח עמוק יותר או ${name} קטן יותר.` }); continue; }
     if (a0 < END || a0 + aLen > len - END) out.push({ id: `end-${c.id}`, level: 'warn', cutoutId: c.id, pieceId: q.id, title: `ה${name} קרוב מדי לקצה המשטח`, detail: `נשארים פחות מ-${END / 10} ס"מ אבן בצד — נקודת שבר בהובלה ובהתקנה.`, fix: { label: `הזז ל-${END / 10} ס"מ מהקצה`, apply: patchCut(c.id, () => setAlong(clamp(a0, END, len - aLen - END))) } });
     const front = wid - b0 - bLen;
     if (b0 < RIM || front < RIM) out.push({ id: `rim-${c.id}`, level: 'warn', cutoutId: c.id, pieceId: q.id, title: `רצועת אבן צרה ליד ה${name}`, detail: `נשארים ${Math.round(Math.min(b0, front))} מ"מ בלבד ${b0 < front ? 'מאחורי' : 'לפני'} הפתח. מומלץ לפחות ${RIM} מ"מ, אחרת הרצועה נשברת.`, fix: bLen + 2 * RIM <= wid ? { label: 'מרכז את הפתח', apply: patchCut(c.id, () => setAcross((wid - bLen) / 2)) } : undefined });

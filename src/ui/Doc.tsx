@@ -86,7 +86,7 @@ export function Doc({ id }: { id: string }) {
     <div className="tb">
       <div><h4>פרטי לקוח</h4><p><b>שם:</b> {customer?.name || '—'}</p><p><b>טלפון:</b> <span dir="ltr">{customer?.phone || '—'}</span></p><p><b>כתובת:</b> {customer?.address || '—'}</p></div>
       <div><h4>פרטי הזמנה</h4><p><b>מס׳ הזמנה:</b> {order.order_no || '—'}</p><p><b>חומר:</b> {material}</p><p><b>קנט:</b> {apronText(project) ? `${apronText(project)} · בגרונג` : 'ישר'}</p>
-        <p><b>כיור:</b> {sinks.length ? sinks.map((c) => `${c.built ? 'בנוי' : 'קנוי'} ${cm(c.w)}×${cm(c.h)}`).join(' · ') : '—'}</p><p><b>כיריים:</b> {cooktops.length ? cooktops.map((c) => `${cm(c.w)}×${cm(c.h)}`).join(' · ') : '—'}</p></div>
+        <p><b>כיור:</b> {sinks.length ? sinks.map((c) => `${c.built ? 'בנוי' : 'קנוי'} \u200E${cm(c.w)}×${cm(c.h)}`).join(' · ') : '—'}</p><p><b>כיריים:</b> {cooktops.length ? cooktops.map((c) => `\u200E${cm(c.w)}×${cm(c.h)}`).join(' · ') : '—'}</p></div>
       <div className="tb-notes"><h4>הערות</h4>{NOTES.map((n) => <p key={n}>• {n}</p>)}</div>
       {signed?.signature ? <div className="tb-sign signed"><h4>אישור הלקוח · דיגיטלי</h4><img src={signed.signature} alt="חתימה" /><p><b>{signed.signer_name}</b> · {new Date(signed.signed_at!).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</p></div>
         : <div className="tb-sign"><h4>אישור הלקוח</h4><p>שם: ____________________</p><p>חתימה: __________________</p><p>תאריך: _________________</p></div>}
@@ -157,7 +157,7 @@ export function Doc({ id }: { id: string }) {
         {page('טופס ייצור · רשימת חיתוך', <>
           <div className="prodhead">
             <div><small>לקוח</small><b>{customer?.name || '—'}</b></div><div><small>הזמנה</small><b>{order.odoo_name || order.order_no || order.title}</b></div>
-            <div><small>חומר</small><b>{material}</b></div><div><small>לוחות · חיבורים</small><b>{nest?.metrics.slabs ?? 0} לוחות {cm(project.slabW)}×{cm(project.slabH)} · {jointRows(project, nest).length} חיבורים</b></div>
+            <div><small>חומר</small><b>{material}</b></div><div><small>לוחות · חיבורים</small><b>{nest?.metrics.slabs ?? 0} לוחות {'\u200E'}{cm(project.slabW)}×{cm(project.slabH)}{'\u200E'} · {jointRows(project, nest).length} חיבורים</b></div>
             <Stamp approval={order.approval} valid={approved} />
           </div>
           <CutList project={project} nest={nest} stoneName={stone.name} />
@@ -193,7 +193,7 @@ export function Doc({ id }: { id: string }) {
               <div className="stone-card"><i style={{ backgroundImage: `url("${stone.thumb || stone.url}")` }} /><div><b>{stone.name || '—'}</b><small>{[stone.en, stone.series].filter(Boolean).join(' · ')}</small><small>{FINISH_HE[stoneFinish(project, stone.en)]} · {project.thickness} מ"מ · {project.apronH ? `קנט ${project.apronH} מ"מ` : 'קנט ישר'}</small></div></div>
               <dl className="kv">
                 <div><dt>חלקים</dt><dd>{project.pieces.length}</dd></div><div><dt>לוחות</dt><dd>{nest?.metrics.slabs ?? 0}</dd></div>
-                <div><dt>חיבורים</dt><dd>{(nest?.metrics.joints ?? 0) + corners(project).length}</dd></div><div><dt>בוק־מאץ׳</dt><dd>{project.bookmatch === 'yes' ? 'כן' : project.bookmatch === 'no' ? 'לא' : '—'}</dd></div>
+                <div><dt>חיבורים</dt><dd>{jointRows(project, nest).length}</dd></div><div><dt>בוק־מאץ׳</dt><dd>{project.bookmatch === 'yes' ? 'כן' : project.bookmatch === 'no' ? 'לא' : '—'}</dd></div>
               </dl>
               <div className="minis"><Shot v="top" label="מלמעלה" /><Shot v="front" label="חזית" /></div>
             </div>
@@ -221,7 +221,7 @@ export function Doc({ id }: { id: string }) {
             {project.pieces.map((p, i) => { const cuts = project.cutouts.filter((c) => c.pieceId === p.id), ap = !isVertical(p) && p.aprons.length ? Math.max(0, apronOf(project, p)) : 0; return (
               <tr key={p.id}><td><b className="mono">{letter(i)}</b></td><td>{p.name}</td><td className="mono">{Math.round(p.w)}×{Math.round(p.h)}</td><td>{stone.name} · {project.thickness}</td>
                 <td>{ap ? `גרונג ${ap} · ${p.aprons.map((s) => SIDE_HE[s]).join(', ')}` : 'ישר'}</td><td className="prof" dangerouslySetInnerHTML={{ __html: edgeProfileSvg(project.thickness, ap) }} />
-                <td>{cuts.map((c) => `${c.name || CUT_HE[c.kind]} ${c.round ? `Ø${Math.round(c.w)}` : `${Math.round(c.w)}×${Math.round(c.h)}`}`).join(' · ') || '—'}</td>
+                <td>{cuts.map((c) => `${c.name || CUT_HE[c.kind]} ${c.round ? `Ø${Math.round(c.w)}` : `\u200E${Math.round(c.w)}×${Math.round(c.h)}\u200E`}`).join(' · ') || '—'}</td>
                 <td>{[p.corner === 'miter' ? 'פינה 45°' : '', p.seat ? `ישיבה ${SIDE_HE[p.seat]} · ${chairCount(p)} כיסאות` : '', p.grainLock ? '' : 'גיד חופשי', (nest?.joints || []).filter((j) => j.pieceId === p.id).map((j) => `חיבור ב-${Math.round(j.at)}`).join(', ')].filter(Boolean).join(' · ') || '—'}</td></tr>); })}
           </tbody></table>
           <div className="three">
@@ -230,7 +230,7 @@ export function Doc({ id }: { id: string }) {
               <table className="parts"><thead><tr><th>פתח</th><th>סוג</th><th>מידות</th><th>X מהשמאל</th><th>Y מהגב</th><th>חלק</th></tr></thead><tbody>
                 {project.cutouts.map((c) => { const host = project.pieces.find((q) => q.id === c.pieceId); return <tr key={c.id}><td>{c.name || CUT_HE[c.kind]}</td><td>{c.kind === 'sink' ? sinkType(c) : c.kind === 'faucet' ? 'חור ברז' : c.kind === 'cooktop' ? 'פתח כיריים' : 'פתח'}</td><td className="mono">{c.round ? `Ø${Math.round(c.w)}` : `${Math.round(c.w)}×${Math.round(c.h)}`}</td><td className="mono">{Math.round(c.x)}</td><td className="mono">{Math.round(c.y)}</td><td>{host ? `${letter(project.pieces.indexOf(host))} · ${host.name}` : '—'}</td></tr>; })}
               </tbody></table>
-              {sinks.filter((c) => c.built).map((c) => <p key={c.id} className="fine">כיור בנוי: 4 דפנות בגובה 200 + תחתית {Math.round(c.w)}×{Math.round(c.h)}{c.bowls && c.bowls !== 'single' ? ' + מחיצה' : ''}{c.drainCover ? ' · ונטיל מאבן מעל הניקוז' : ''}{c.cabinet ? ` · לארון ${c.cabinet / 10}` : ''}. החלקים בפריסת הלוחות.</p>)}
+              {sinks.filter((c) => c.built).map((c) => <p key={c.id} className="fine">כיור בנוי: 4 דפנות בגובה 200 + תחתית {'\u200E'}{Math.round(c.w)}×{Math.round(c.h)}{'\u200E'}{c.bowls && c.bowls !== 'single' ? ' + מחיצה' : ''}{c.drainCover ? ' · ונטיל מאבן מעל הניקוז' : ''}{c.cabinet ? ` · לארון ${c.cabinet / 10}` : ''}. החלקים בפריסת הלוחות.</p>)}
             </div>
             <div>
               <h3>ברז ומוצרים נלווים</h3>

@@ -467,3 +467,16 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border-radius: 5px; backgrou
   .start svg { grid-row: span 2; width: 26px; height: 26px; align-self: start; margin-top: 2px; }
   .start b { font-size: 17px; } .start small { font-size: 12.5px; }
 }
+/* night-qa */
+/* כרטיס "הזמנה חדשה" בדף הלקוח: האייקון היה נמתח לכל גובה הכרטיס */
+.ocard.new svg { width: 22px; height: 22px; flex: none; }
+/* כפתור־קישור (שליחה בוואטסאפ, פתיחה כמו הלקוח) נראה כמו כפתור ולא כמו קישור כחול */
+a.btn { color: var(--ink); text-decoration: none; } a.btn.primary { color: #fff; }
+/* תווית "הדמיה חיה" בתלת־ממד (שתי קבוצות כפתורים) הוסתרה מתחת לכפתורי המצלמה כשהתצוגה צרה — מפוצל, טלפון, קישור ללקוח */
+.views > .view, .p-3d > .view { container-type: inline-size; }
+@container (max-width: 640px) { .view:has(> .tools > .pill + .pill) > .tag { display: none; } }
+/* כפתור המשוב לא מסתיר תוכן בסטודיו: בטלפון הוא כיסה את כפתור השליחה של העוזר; במחשב — את תחתית רשימת הבודק */
+.studio.mob ~ .fb-fab { display: none; }
+.studio:not(.mob) .work > .panel.right { padding-bottom: 68px; }
+.studio:not(.mob) ~ .fb-fab { width: 40px; height: 40px; padding: 0; font-size: 0; left: 18px; bottom: 18px; opacity: .9; }
+.studio:not(.mob) ~ .fb-fab::before { content: '💬'; font-size: 17px; }

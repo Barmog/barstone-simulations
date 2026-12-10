@@ -1,6 +1,7 @@
 // שכבת הנתונים: Supabase כשמוגדר, ואחרת מצב הדגמה מקומי (localStorage) — אותו ממשק בשני המצבים.
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { Project, fromTemplate, piece } from '../core/model';
+import { runningMeters } from '../core/pricing';
 import { LUCENTE } from './lucente';
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -54,7 +55,8 @@ function seedDemo() {
   const b = fromTemplate('straight', 'מטבח ישר ארוך'); b.pieces[0].w = 4560; b.pieces[b.pieces.length - 1].w = 4560; b.cutouts[2].x = 2050;
   const mk = (title: string, order_no: string, project: Project, metrics: OrderMetrics): Order => ({ id: id(), customer_id: c.id, title, order_no, status: 'draft', stone_id: null, project, metrics, created_at: now(), updated_at: now() });
   W('bs.customers', [c]);
-  W('bs.orders', [mk('מטבח L עם אי', '1001', a, { slabs: 3, utilization: 58, area: 8.45 }), mk('מטבח ישר ארוך · חיבור ליד הכיריים', '1002', b, { slabs: 2, utilization: 60, area: 5.57 })]);
+  const rm = (p: Project) => +runningMeters(p).total.toFixed(2);
+  W('bs.orders', [mk('מטבח L עם אי', '1001', a, { slabs: 3, utilization: 58, area: 8.45, rm: rm(a) }), mk('מטבח ישר ארוך · חיבור ליד הכיריים', '1002', b, { slabs: 2, utilization: 60, area: 5.57, rm: rm(b) })]);
 }
 try { seedDemo(); } catch { /* אחסון חסום — ממשיכים בלי דוגמה */ }
 

@@ -78,7 +78,7 @@ export function Portal({ token }: { token: string }) {
         <span className="eyebrow">ההדמיה שלך</span>
         <h1>{data.customer.name ? `${data.customer.name}, ` : ''}כך המטבח שלך ייראה</h1>
         <p className="mute">{data.order.title}{data.customer.address ? ` · ${data.customer.address}` : ''}</p>
-        {signed && <div className="p-ok"><b>✓ אושר ונחתם</b><span>{signed.name} · {new Date(signed.at).toLocaleString('he-IL')}</span></div>}
+        {signed && <div className="p-ok"><b>✓ אושר ונחתם</b><span>{signed.name} · {new Date(signed.at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</span></div>}
       </section>
 
       <section className="p-3d"><View3D /></section>
@@ -87,9 +87,9 @@ export function Portal({ token }: { token: string }) {
       <section className="p-card">
         <div className="p-stone"><i style={{ backgroundImage: `url("${stone.thumb || stone.url}")` }} /><div><span className="eyebrow">{trying ? 'דגם לניסיון (לא בהזמנה)' : 'האבן שנבחרה'}</span><b>{stoneLabel(stone)}</b><small>{FINISH_HE[stoneFinish(project, stone.en)]} · {project.thickness} מ"מ · {project.apronH ? `קנט ${cm(project.apronH)} ס"מ` : 'קנט ישר'}</small></div></div>
         <div className="p-facts">
-          {flat.map((p) => <div key={p.id}><b>{letter(project.pieces.indexOf(p))}</b><span>{p.name}</span><small className="mono">{cm(Math.max(p.w, p.h))}×{cm(Math.min(p.w, p.h))} ס"מ</small></div>)}
-          {sinks.map((c) => <div key={c.id}><b>⌂</b><span>{c.built ? 'כיור בנוי מאבן' : 'כיור'}{c.drainCover ? ' עם ונטיל' : ''}</span><small className="mono">{cm(c.w)}×{cm(c.h)}</small></div>)}
-          {project.cutouts.filter((c) => c.kind === 'cooktop').map((c) => <div key={c.id}><b>◎</b><span>{CUT_HE[c.kind]}</span><small className="mono">{cm(c.w)}×{cm(c.h)}</small></div>)}
+          {flat.map((p) => <div key={p.id}><b>{letter(project.pieces.indexOf(p))}</b><span>{p.name}</span><small><span className="mono">{cm(Math.max(p.w, p.h))}×{cm(Math.min(p.w, p.h))}</span> ס"מ</small></div>)}
+          {sinks.map((c) => <div key={c.id}><b>⌂</b><span>{c.built ? 'כיור בנוי מאבן' : 'כיור'}{c.drainCover ? ' עם ונטיל' : ''}</span><small><span className="mono">{cm(c.w)}×{cm(c.h)}</span> ס"מ</small></div>)}
+          {project.cutouts.filter((c) => c.kind === 'cooktop').map((c) => <div key={c.id}><b>◎</b><span>{CUT_HE[c.kind]}</span><small><span className="mono">{cm(c.w)}×{cm(c.h)}</span> ס"מ</small></div>)}
         </div>
       </section>
 

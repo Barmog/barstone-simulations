@@ -49,7 +49,7 @@ export function DimPlan({ project, nest }: { project: Project; nest: NestResult 
               return (
                 <g key={c.id}>
                   {c.round ? <circle cx={cx + c.w / 2} cy={cy + c.h / 2} r={c.w / 2} fill="#fff" stroke="#1b1a18" strokeWidth={fs * 0.05} /> : <rect x={cx} y={cy} width={c.w} height={c.h} rx={c.kind === 'sink' ? fs * 0.3 : 0} fill="#fff" stroke="#1b1a18" strokeWidth={fs * 0.05} />}
-                  {!c.round && <text x={cx + c.w / 2} y={cy + c.h / 2} fontSize={fs * 0.62} textAnchor="middle" dominantBaseline="middle" fill="#1b1a18">{c.name || CUT_HE[c.kind]} {cmTxt(c.w)}×{cmTxt(c.h)}</text>}
+                  {!c.round && <text x={cx + c.w / 2} y={cy + c.h / 2} fontSize={fs * 0.62} textAnchor="middle" dominantBaseline="middle" fill="#1b1a18">{c.name || CUT_HE[c.kind]} {'\u200E'}{cmTxt(c.w)}×{cmTxt(c.h)}{'\u200E'}</text>}
                   {c.kind !== 'faucet' && (lx
                     ? <Dim x1={p.x} y1={p.y + p.h} x2={cx} y2={p.y + p.h} off={[0, -fs * 0.9]} text={cmTxt(along)} fs={fs * 0.7} />
                     : <Dim x1={p.x + p.w} y1={p.y} x2={p.x + p.w} y2={cy} off={[-fs * 0.9, 0]} text={cmTxt(along)} fs={fs * 0.7} />)}
