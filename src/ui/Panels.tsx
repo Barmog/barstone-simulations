@@ -349,14 +349,14 @@ function Inspector() {
     const vert = isVertical(p), up = (patch: Partial<Piece>) => patchPiece(p.id, patch);
     const resize = (patch: Partial<Piece>) => apply((pr) => ({ ...pr, pieces: pr.pieces.map((q) => (q.id === p.id ? reshape({ ...q, ...patch }, true) : q.host === p.id && q.side && q.w === (q.side === 'back' || q.side === 'front' ? p.w : p.h) ? { ...q, w: q.side === 'back' || q.side === 'front' ? patch.w ?? p.w : patch.h ?? p.h } : q)) }));
     return (
-      <section style={card}>
+      <section style={card} data-tour="piece">
         <div className="row"><span className="cap">{KIND_HE[p.kind]} · {letter(project.pieces.indexOf(p))}</span><span className="sp" /><button className="btn sm icon danger" title="מחיקה" onClick={() => remove(sel)}><Icon.trash /></button></div>
         <label className="field">שם<input value={p.name} onChange={(e) => patchPiece(p.id, { name: e.target.value }, `nm-${p.id}`)} /></label>
         <div className="grid2"><Num label={vert ? 'אורך' : 'אורך (ימין-שמאל)'} value={p.w} min={30} onChange={(v) => resize({ w: v })} /><Num label={vert ? 'גובה' : 'עומק'} value={p.h} min={30} onChange={(v) => resize({ h: v })} /></div>
         {!vert && <>
           {p.kind === 'counter' && <div className="field"><span>הצד שצמוד לקיר</span><div className="chips">{SIDES.map((s) => <button key={s} className={`chip ${p.wall === s ? 'on' : ''}`} onClick={() => up({ wall: p.wall === s ? undefined : s })}>{SIDE_HE[s]}</button>)}</div></div>}
           <div className="field"><span>קנט בצדדים</span><div className="chips">{SIDES.map((s) => <button key={s} className={`chip ${p.aprons.includes(s) ? 'on' : ''}`} onClick={() => up({ aprons: p.aprons.includes(s) ? p.aprons.filter((x) => x !== s) : [...p.aprons, s] })}>{SIDE_HE[s]}</button>)}</div></div>
-          {p.aprons.length > 0 && <div className="field"><span>גובה הקנט בחלק הזה{p.apronH != null ? '' : ` · כמו בהזמנה (${project.apronH / 10} ס"מ)`}</span><div className="chips"><button className={`chip ${p.apronH == null ? 'on' : ''}`} onClick={() => up({ apronH: undefined })}>כמו בהזמנה</button>{[30, 40, 60, 80, 100, 150].map((t) => <button key={t} className={`chip ${p.apronH === t ? 'on' : ''}`} onClick={() => up({ apronH: t })}>{t / 10}</button>)}</div><small className="mute">בס"מ. קנט גבוה (סינר) הוא למשל 15. הלקוח מאשר את הגובה לפני המדידה.</small></div>}
+          {p.aprons.length > 0 && <div className="field" data-tour="kant"><span>גובה הקנט בחלק הזה{p.apronH != null ? '' : ` · כמו בהזמנה (${project.apronH / 10} ס"מ)`}</span><div className="chips"><button className={`chip ${p.apronH == null ? 'on' : ''}`} onClick={() => up({ apronH: undefined })}>כמו בהזמנה</button>{[30, 40, 60, 80, 100, 150].map((t) => <button key={t} className={`chip ${p.apronH === t ? 'on' : ''}`} onClick={() => up({ apronH: t })}>{t / 10}</button>)}</div><small className="mute">בס"מ. קנט גבוה (סינר) הוא למשל 15. הלקוח מאשר את הגובה לפני המדידה.</small></div>}
         </>}
         {!vert && (() => {
           const horiz = p.w >= p.h, add = (w: Attach) => { let nid = ''; apply((pr) => { const r = attachPiece(pr, p.id, w); if (!r) return pr; nid = r.id; return r.project; }); if (nid) useStore.getState().select({ type: 'piece', id: nid }); };
@@ -424,7 +424,7 @@ function Inspector() {
   const c = project.cutouts.find((q) => q.id === sel.id), host = c && project.pieces.find((q) => q.id === c.pieceId); if (!c || !host) return null;
   const up = (patch: Partial<Cutout>) => patchCutout(c.id, patch), cl = (v: number, max: number) => Math.max(0, Math.min(max, v));
   return (
-    <section style={card}>
+    <section style={card} data-tour={c.kind === 'sink' ? 'sink' : undefined}>
       <div className="row"><span className="cap">{CUT_HE[c.kind]} · ב{host.name}</span><span className="sp" /><button className="btn sm icon danger" title="מחיקה" onClick={() => remove(sel)}><Icon.trash /></button></div>
       <div className="chips">{(['sink', 'cooktop', 'faucet', 'hole'] as CutoutKind[]).map((k) => <button key={k} className={`chip ${c.kind === k ? 'on' : ''}`} onClick={() => up({ kind: k, round: k === 'faucet' ? true : c.round && k === 'hole' ? true : undefined, mount: k === 'sink' ? 'under' : undefined })}>{CUT_HE[k]}</button>)}</div>
       <label className="field">דגם / תיאור<input value={c.name || ''} placeholder={c.kind === 'sink' ? 'לדוגמה: כיור בלנקו 76' : ''} onChange={(e) => patchCutout(c.id, { name: e.target.value }, `cn-${c.id}`)} /></label>
