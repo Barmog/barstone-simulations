@@ -2,7 +2,7 @@
 import { nest as nestOf } from './nesting';
 import { slabSavings } from './savings';
 import { CUT_HE, Cutout, Piece, Project, cornerExt, corners as cornersOf, isVertical, longIsX, pieceLen, pieceWid, piece as mkPiece, SIDE_HE, Side } from './model';
-import { NestResult } from './nesting';
+import { CornerVein, NestResult } from './nesting';
 
 export interface Issue {
   id: string;
@@ -21,6 +21,20 @@ const SINK_HOB = 300;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const patchCut = (id: string, fn: (c: Cutout) => Partial<Cutout>) => (p: Project): Project => ({ ...p, cutouts: p.cutouts.map((c) => (c.id === id ? { ...c, ...fn(c) } : c)) });
 const patchPiece = (id: string, fn: (q: Piece) => Partial<Piece>) => (p: Project): Project => ({ ...p, pieces: p.pieces.map((q) => (q.id === id ? { ...q, ...fn(q) } : q)) });
+
+const slabsHe = (n: number) => (n === 1 ? 'לוח אחד' : `${n} לוחות`);
+/** גיד רציף בפינת L: האם הגיד ממשיך מהמשטח אל הרגל בפריסה האמיתית, ואם לא — למה ומה אפשר לעשות. */
+export function cornerVeinIssue(p: Project, nest: NestResult, c: CornerVein): Issue | null {
+  const leg = p.pieces.find((q) => q.id === c.b), main = p.pieces.find((q) => q.id === c.a); if (!leg || !main) return null;
+  const id = `corner-vein-${leg.id}`, how = c.mode === 'fold' ? `"${leg.name}" נחתך מהלוח המראה (בוק־מאץ׳), בדיוק במקום שמשקף את "${main.name}" סביב קו החיבור — הגיד נפתח כמו ספר על הקו ולא נקטע` : `"${leg.name}" נחתך צמוד ל"${main.name}" באותו לוח, כך שהגיד ממשיך ישר מעבר לחיבור (רק עובי המסור ביניהם; ברגל הגיד רץ לרוחב)`;
+  if (c.status === 'on') return { id, level: 'tip', pieceId: leg.id, title: `הגיד ממשיך סביב הפינה · "${leg.name}"`, detail: `${how}.${c.extra ? ` זה מוסיף ${slabsHe(c.extra)}, לפי הבחירה.` : ' בלי לוח נוסף.'}`, fix: c.extra ? { label: 'העדף חיסכון בלוחות', apply: (pr) => ({ ...pr, cornerVein: undefined, manual: undefined }) } : undefined };
+  if (c.status === 'costs') return { id, level: 'tip', pieceId: leg.id, title: `גיד רציף בפינה מוסיף ${slabsHe(c.extra || 1)} · "${leg.name}"`, detail: `אפשר: ${how}. אבל זה דורש ${nest.metrics.slabs + (c.extra || 1)} לוחות במקום ${nest.metrics.slabs}, ולכן כרגע נבחר החיסכון.`, fix: { label: `גיד רציף בפינה (+${slabsHe(c.extra || 1)})`, apply: (pr) => ({ ...pr, cornerVein: 'always', manual: undefined }) } };
+  if (c.status !== 'impossible') return null;
+  const bm = p.bookmatch === 'yes', title = `בפינה של "${leg.name}" הגיד לא ימשיך`;
+  if (bm && !c.miter) return { id, level: 'tip', pieceId: leg.id, title, detail: 'בחיבור ישר הרגל הייתה צריכה לשבת על הלוח בניצב למשטח, והיא ארוכה מדי לכך. בגרונג 45° הרגל נחתכת לאורך הלוח המראה, והגיד נפתח כמו ספר סביב הפינה.', fix: { label: 'החלף לגרונג 45°', apply: patchPiece(leg.id, () => ({ corner: 'miter' })) } };
+  if (bm) return { id, level: 'tip', pieceId: leg.id, title, detail: 'אין בלוח המראה מקום פנוי שמשקף את המשטח (למשל כשפינה אחרת כבר משתמשת בו). אפשר לסדר ידנית על הלוחות.' };
+  return { id, level: 'tip', pieceId: leg.id, title, detail: c.miter ? 'בגרונג 45° הגיד ממשיך סביב הפינה רק בדגם בוק־מאץ׳: הרגל נחתכת מהלוח המראה. בלוח רגיל שני החלקים נחתכים משני מקומות שונים בלוח.' : 'כדי שהגיד ימשיך בחיבור ישר, המשטח והרגל צריכים להיחתך מלוח אחד בצורת L, וה-L הזה גדול מהלוח. בדגם בוק־מאץ׳ עם גרונג 45° הגיד נפתח כמו ספר סביב הפינה.' };
+}
 
 export function check(p: Project, nest: NestResult): Issue[] {
   const out: Issue[] = [];
@@ -109,7 +123,8 @@ export function check(p: Project, nest: NestResult): Issue[] {
     const opt = (['sink', 'cooktop'] as const).find((k) => p.cutouts.some((c) => c.pieceId === q.id && c.kind === k));
     out.push({ id: `j-${q.id}-${j.at}`, level: 'tip', pieceId: q.id, title: `חיבור ב"${q.name}"`, detail: `החלק (${pieceLen(q) / 10} ס"מ) ארוך מהלוח, ולכן יש חיבור ב-${Math.round(j.at / 10)} ס"מ. ${opt ? `בדרך כלל עדיף חיבור במרכז ה${CUT_HE[opt]} — שם הוא הכי קצר.` : 'שני המקטעים נחתכים ברצף מאותו לוח.'}`, fix: opt ? { label: `חיבור במרכז ה${CUT_HE[opt]}`, apply: patchPiece(q.id, () => ({ joint: opt })) } : undefined });
   }
-  for (const c of cornersOf(p)) out.push({ id: `corner-${c.b.id}`, level: 'tip', pieceId: c.b.id, title: `חיבור פינה ${c.miter ? 'בגרונג 45°' : 'ישר'} · "${c.b.name}"`, detail: c.miter ? 'החיבור יוצא באלכסון מהפינה הפנימית לחיצונית. נראה יוקרתי וממשיך את הגיד סביב הפינה, אבל צורך יותר אבן.' : 'החיבור ישר לאורך קצה המשטח. חסכוני ופשוט; באבן עם גיד בולט שווה לשקול 45°.', fix: { label: c.miter ? 'החלף לחיבור ישר' : 'החלף ל-45°', apply: patchPiece(c.b.id, () => ({ corner: c.miter ? 'butt' : 'miter' })) } });
+  for (const c of cornersOf(p)) out.push({ id: `corner-${c.b.id}`, level: 'tip', pieceId: c.b.id, title: `חיבור פינה ${c.miter ? 'בגרונג 45°' : 'ישר'} · "${c.b.name}"`, detail: c.miter ? 'החיבור יוצא באלכסון מהפינה הפנימית לחיצונית. נראה יוקרתי, אבל צורך יותר אבן. הגיד ממשיך סביב הפינה כשהרגל נחתכת מהלוח המראה (דגם בוק־מאץ׳).' : 'החיבור ישר לאורך קצה המשטח. חסכוני ופשוט; באבן עם גיד בולט שווה לשקול 45°.', fix: { label: c.miter ? 'החלף לחיבור ישר' : 'החלף ל-45°', apply: patchPiece(c.b.id, () => ({ corner: c.miter ? 'butt' : 'miter' })) } });
+  for (const c of nest.corners || []) { const it = cornerVeinIssue(p, nest, c); if (it) out.push(it); }
   if (p.pieces.length && (p.bookmatch || 'unknown') === 'unknown' && (nest.joints.length || nest.slabs.length > 1)) out.push({ id: 'bm', level: 'tip', title: 'לוודא: האם הדגם בוק־מאץ׳?', detail: 'יש חיבורים או יותר מלוח אחד. אם הדגם מגיע בוק־מאץ׳ אפשר להתאים גידים בין הלוחות. מסמנים בשלב "אבן".' });
 
   // --- הצעות עיצוב ---

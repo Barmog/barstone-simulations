@@ -1,5 +1,5 @@
 // שרטוטים למסמך: לוח עם תמונת האבן האמיתית ופריסת החלקים (כתמונה, כדי שייכנס גם ל-PDF), ושרטוט פרופיל קנט.
-import { CUT_HE, Project, letter, splashParts, splashPieces } from '../core/model';
+import { CUT_HE, Project, corners, letter, splashParts, splashPieces } from '../core/model';
 import { NestResult, isBody, localToSlab, segLocal } from '../core/nesting';
 
 const imgCache = new Map<string, Promise<HTMLImageElement | null>>();
@@ -24,6 +24,13 @@ export async function slabImages(project: Project, nest: NestResult, stoneUrl: s
       for (const st of p.strips) { g.strokeStyle = COLORS.miter; g.lineWidth = 2; g.strokeRect(st.rect.x * k, st.rect.y * k, st.rect.w * k, st.rect.h * k); }
       // פתחים שנחתכים מהחלק (כיור, כיריים, חלון בחיפוי) — במקום המדויק על הלוח
       const piece = project.pieces.find((q) => q.id === p.pieceId);
+      // night-corner: קו הגרונג 45° בפינת L (חיתוך אלכסוני), ובגיד רציף — הקו שעליו הגיד ממשיך
+      if (piece && isBody(p)) { const sg = segLocal(piece, p), inS = (x: number, y: number) => x >= sg.x - 1 && x <= sg.x + sg.w + 1 && y >= sg.y - 1 && y <= sg.y + sg.h + 1;
+        for (const c of corners(project).filter((c) => (c.a.id === piece.id || c.b.id === piece.id) && (c.miter || p.corner))) {
+          const ax = c.x1 - piece.x, ay = c.y1 - piece.y, bx = c.x2 - piece.x, by = c.y2 - piece.y; if (!inS(ax, ay) || !inS(bx, by)) continue;
+          const A = localToSlab(piece, p, ax, ay), B = localToSlab(piece, p, bx, by); g.strokeStyle = p.corner ? COLORS.edge : COLORS.miter; g.lineWidth = p.corner ? 4 : 2.5; g.setLineDash(p.corner ? [] : [9, 5]);
+          g.beginPath(); g.moveTo(A.x * k, A.y * k); g.lineTo(B.x * k, B.y * k); g.stroke(); g.setLineDash([]);
+        } }
       if (piece && isBody(p)) for (const c of project.cutouts.filter((x) => x.pieceId === piece.id && x.kind !== 'faucet')) {
         const pts = [[c.x, c.y], [c.x + c.w, c.y], [c.x + c.w, c.y + c.h], [c.x, c.y + c.h]].map(([lx, ly]) => localToSlab(piece, p, lx, ly));
         const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y), x0 = Math.max(p.body.x, Math.min(...xs)), x1 = Math.min(p.body.x + p.body.w, Math.max(...xs)), y0 = Math.max(p.body.y, Math.min(...ys)), y1 = Math.min(p.body.y + p.body.h, Math.max(...ys));

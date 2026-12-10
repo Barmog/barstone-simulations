@@ -12,6 +12,7 @@ import { OrderStatus, STATUS_HE, isLocal, repo, stoneLabel } from '../data/repo'
 import { Compare } from './Compare';
 import { Modal } from './Home';
 import { SlabCropper } from './SlabCropper';
+import { CornerNote } from './Slabs';
 import { OdooQty } from './OdooQty';
 import { WallElev } from './WallElev';
 import { JointShots, jointRows, useJointShots } from './Production';
@@ -267,6 +268,7 @@ export function LeftPanel() {
         <button className="chip" onClick={() => { const legs = new Set(corners(project).map((c) => c.b.id)); set({ pieces: project.pieces.map((q) => (legs.has(q.id) ? { ...q, corner: 'miter' as const } : q)) }); }}>כל הפינות בגרונג 45°</button>
         <button className="chip" onClick={() => { const legs = new Set(corners(project).map((c) => c.b.id)); set({ pieces: project.pieces.map((q) => (legs.has(q.id) ? { ...q, corner: 'butt' as const } : q)) }); }}>כל הפינות בחיבור ישר</button>
       </div>}
+      {corners(project).length > 0 && <CornerNote project={project} nest={nest} edit onApply={(fn) => apply(fn)} />}
       <button className="btn sm" onClick={dxf}><Icon.download />ייצוא תוכנית החיתוך ל-DXF</button>
     </section>
     <section>

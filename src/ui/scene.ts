@@ -1,7 +1,7 @@
 // בניית סצנת התלת־ממד מתוך מודל המטבח. יחידות: מטר. x בתוכנית → x, y בתוכנית → z, גובה → y.
 import { Finish } from '../data/lucente';
 import * as THREE from 'three';
-import { apronOf, bowlSplit, Cutout, PLINTH_H, chamferOutline, Piece, Project, SEAT_DEPTH, Side, UPPER_TOP, chairCount, cornerExt, corners, fallReturns, hostEdge, splashParts, isVertical, longIsX, upperBottom } from '../core/model';
+import { apronOf, bowlSplit, Cutout, PLINTH_H, chamferOutline, Piece, Project, SEAT_DEPTH, Side, UPPER_TOP, chairCount, cornerExt, corners, fallReturns, hostEdge, splashParts, isVertical, longIsX, upperBottom, miterLead, miterShape, pieceLen, pieceWid } from '../core/model';
 import { NestResult, Placement, Rect, isBody, localToSlab, segLocal } from '../core/nesting';
 import { FINISHES, faucetById, floorById } from '../core/catalog';
 
@@ -91,9 +91,12 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   const add = (m: THREE.Object3D, shadow = true) => { m.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = shadow; o.receiveShadow = true; } }); group.add(m); return m; };
   const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), mat); m.position.set(x * S, y * S, z * S); return add(m); };
   /** UV לפי המיקום האמיתי של החלק על הלוח — כך הגיד בהדמיה הוא הגיד שייחתך. */
+  // night-corner: רגל בגרונג 45° שהפינה בסופה — המשולש שבפינה נחתך מההמשך של אותו שיבוץ (מעבר לאורך החלק)
+  const tailEx = new Map(flat.map((p) => [p.id, p.corner === 'miter' && !miterLead(project, p) ? pieceWid(p) : 0]));
   const uvAt = (p: Piece, pls: Placement[], lx: number, ly: number): [number, number] => {
     if (!pls.length) return [lx / project.slabW, 1 - ly / project.slabH];
-    const pl = pls.find((q) => { const s = segLocal(p, q); return lx >= s.x - 0.5 && lx <= s.x + s.w + 0.5 && ly >= s.y - 0.5 && ly <= s.y + s.h + 0.5; }) || pls[0], s = segLocal(p, pl);
+    const pl = pls.find((q) => { const s = segLocal(p, q); return lx >= s.x - 0.5 && lx <= s.x + s.w + 0.5 && ly >= s.y - 0.5 && ly <= s.y + s.h + 0.5; }) || pls[0], s0 = segLocal(p, pl), ex = tailEx.get(p.id) || 0;
+    const s = ex && (longIsX(p) ? s0.x + s0.w : s0.y + s0.h) >= pieceLen(p) - 0.5 ? (longIsX(p) ? { ...s0, w: s0.w + ex } : { ...s0, h: s0.h + ex }) : s0;
     const pt = localToSlab(p, pl, Math.max(s.x, Math.min(s.x + s.w, lx)), Math.max(s.y, Math.min(s.y + s.h, ly)));
     const u = pt.x / project.slabW;
     return [mirror && pl.slab % 2 ? 1 - u : u, 1 - pt.y / project.slabH]; // בוק־מאץ': לוח שני במראה
@@ -128,11 +131,16 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
     const pls = plsOf(p.id), cuts = project.cutouts.filter((c) => c.pieceId === p.id), falls = fallsOf(p);
     const edgesOf = (): Edge[] => {
       const free = p.aprons.filter((sd) => !project.pieces.some((w) => w.kind === 'waterfall' && w.host === p.id && w.side === sd));
-      if (!p.chamfers?.length || !p.outline) return free.map((sd) => {
+      if (!p.chamfers?.length || !p.outline) return free.flatMap((sd) => {
         // הקנט נעצר בעובי האבן לפני המפל (שם הוא פוגש את המפל בגרונג)
         // הקנט ממשיך עד הפינה ונפגש עם המפל בגרונג 45° (גם בפינה האנכית)
-        const e = hostEdge(p, sd);
-        return { ...e, fall0: falls.includes(e.dx ? 'left' : 'back'), fall1: falls.includes(e.dx ? 'right' : 'front') };
+        const e = hostEdge(p, sd), full = { ...e, fall0: falls.includes(e.dx ? 'left' : 'back'), fall1: falls.includes(e.dx ? 'right' : 'front') };
+        // night-corner: בפינת L הקנט של המשטח לא ממשיך מתחת לרגל — הוא נעצר בפינה הפנימית
+        const legs = corners(project).filter((c) => c.a.id === p.id && e.dx && (Math.abs(e.y - c.b.y) < 3 || Math.abs(e.y - c.b.y - c.b.h) < 3)).map((c) => [c.b.x - e.x, c.b.x + c.b.w - e.x] as [number, number]);
+        if (!legs.length) return [full];
+        let parts: [number, number][] = [[0, e.len]];
+        for (const [a, b] of legs) parts = parts.flatMap(([u, v]) => [[u, Math.min(v, a)], [Math.max(u, b), v]] as [number, number][]).filter(([u, v]) => v - u > 1);
+        return parts.map(([u, v]) => ({ ...full, x: e.x + u, len: v - u, fall0: full.fall0 && u < 1, fall1: full.fall1 && v > e.len - 1 }));
       });
       const o = p.outline; return o.flatMap((a, i) => {
         const b = o[(i + 1) % o.length], len = Math.hypot(b.x - a.x, b.y - a.y), dx = (b.x - a.x) / len, dy = (b.y - a.y) / len, nx = dy, ny = -dx;
@@ -151,8 +159,9 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
       let rects: Rect[] = [seg];
       if (!p.outline) for (const c of cuts) if (!segs.some((q) => inside(c, q))) rects = rects.flatMap((r) => subtract(r, c));
       for (const s of rects) {
-        const shape = new THREE.Shape();
+        const shape = new THREE.Shape(), mshape = p.outline ? null : miterShape(project, p, s); // night-corner: חיתוך 45° אמיתי בפינה
         if (p.outline && segs.length === 1) p.outline.forEach((q, i) => (i ? shape.lineTo(q.x, q.y) : shape.moveTo(q.x, q.y)));
+        else if (mshape) { if (mshape.length < 3) continue; mshape.forEach((q, i) => (i ? shape.lineTo(q.x, q.y) : shape.moveTo(q.x, q.y))); }
         else { shape.moveTo(s.x, s.y); shape.lineTo(s.x + s.w, s.y); shape.lineTo(s.x + s.w, s.y + s.h); shape.lineTo(s.x, s.y + s.h); }
         for (const c of cuts) if (inside(c, s)) shape.holes.push(hole(c));
         // קצה מעוגל קלות (1.5 מ"מ) — כמו אבן מלוטשת, לא קופסה חדה
