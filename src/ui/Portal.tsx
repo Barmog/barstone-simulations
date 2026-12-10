@@ -6,7 +6,7 @@ import { FINISH_HE, stoneFinish } from '../data/lucente';
 import { CUT_HE, isVertical, letter } from '../core/model';
 import { useStore } from '../store';
 import { View3D } from './View3D';
-import { Slabs } from './Slabs';
+import { CornerNote, Slabs } from './Slabs';
 import { asset, cm, useStone } from './util';
 import { JointShots, jointRows, useJointShots } from './Production';
 
@@ -113,6 +113,7 @@ export function Portal({ token }: { token: string }) {
         <span className="eyebrow">איפה יעבור הגיד</span>
         <h2>בחרו את החלק היפה בלוח</h2>
         <p className="mute">זו תמונת הלוח האמיתית, וכל חלק מסומן במקום שממנו ייחתך. {signed ? '' : 'גררו חלק כדי להזיז אותו על הלוח, וההדמיה למעלה תתעדכן מיד.'}</p>
+        <CornerNote project={project} nest={nest} only="on" />
         <div className="p-slabs"><Slabs readOnly={!!signed} /></div>
         {overlap && !signed && <div className="note err">שני חלקים חופפים או שחלק יוצא מהלוח. מזיזים אותו למקום פנוי, או לוחצים "חזרה למיקום שהצענו".</div>}
         {changed && !signed && <div className="row"><span className="mute">שיניתם את המיקום.</span><span className="sp" /><button className="btn sm" onClick={reset}>חזרה למיקום שהצענו</button></div>}

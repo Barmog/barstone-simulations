@@ -455,3 +455,11 @@ kbd { font: 500 11px var(--mono); padding: 1px 5px; border-radius: 5px; backgrou
 .tour-medal { width: 64px; height: 64px; border-radius: 50%; background: #2E7D4F; color: #fff; font-size: 32px; display: grid; place-items: center; animation: tour-pop .6s cubic-bezier(.2,1.6,.4,1); }
 .tour-confetti { position: fixed; inset: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .tour-ring, .tour-hello, .steps button.done i, .tour-check.on, .tour-medal { animation: none; } }
+
+/* night-corner: גיד רציף בפינת L */
+.cornernote { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.cornernote .cn { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; line-height: 1.45; padding: 7px 10px; border-radius: 10px; background: rgba(27,26,24,.05); color: var(--ink2); }
+.cornernote .cn b { flex: none; padding: 1px 7px; border-radius: 999px; background: rgba(27,26,24,.08); font-size: 11.5px; }
+.cornernote .cn span { flex: 1 1 200px; }
+.cornernote .cn.on { background: rgba(47,176,112,.12); color: #1f6e45; }
+.cornernote .cn.costs { background: rgba(217,138,31,.13); color: #8a5510; }

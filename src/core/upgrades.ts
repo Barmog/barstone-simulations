@@ -34,7 +34,7 @@ export function upgrades(p: Project, base: NestResult): Upgrade[] {
   const legs = flat.filter((q) => q.kind === 'counter' && q.h > q.w);
   if (legs.length) {
     const on = legs.every((q) => q.corner === 'miter');
-    out.push({ id: 'miter', title: 'חיבור פינה בגרונג 45°', pitch: 'החיבור יוצא באלכסון והגיד ממשיך סביב הפינה, במקום קו ישר לרוחב המשטח.', active: on, apply: (pr) => ({ ...pr, pieces: pr.pieces.map((q) => (legs.some((l) => l.id === q.id) ? { ...q, corner: on ? 'butt' : 'miter' } : q)) }) });
+    out.push({ id: 'miter', title: 'חיבור פינה בגרונג 45°', pitch: p.bookmatch === 'yes' ? 'החיבור יוצא באלכסון והגיד נפתח כמו ספר סביב הפינה, במקום קו ישר לרוחב המשטח.' : 'החיבור יוצא באלכסון מהפינה הפנימית לחיצונית, במקום קו ישר לרוחב המשטח.', active: on, apply: (pr) => ({ ...pr, pieces: pr.pieces.map((q) => (legs.some((l) => l.id === q.id) ? { ...q, corner: on ? 'butt' : 'miter' } : q)) }) });
   }
   if (flat.length) {
     const on = p.apronH >= 60;

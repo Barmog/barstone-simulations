@@ -1,6 +1,6 @@
 // קורא DXF (ASCII): מחלץ מתארים סגורים → חלקים, ומתארים פנימיים → פתחים (כיור / כיריים / ברז).
 // נתמך: LWPOLYLINE, POLYLINE, LINE, ARC, CIRCLE, וגם INSERT של בלוקים (הזזה/קנה מידה/סיבוב).
-import { apronOf, Cutout, CutoutKind, Piece, Project, Pt, Side, emptyProject, isVertical, letter, splashParts, splashPieces, uid } from './model';
+import { apronOf, Cutout, CutoutKind, Piece, Project, Pt, Side, emptyProject, isVertical, letter, splashParts, splashPieces, uid , miterCorners } from './model';
 import { NestResult, Placement, Rect, isBody, localToSlab, plTurn, segLocal } from './nesting';
 
 interface Ent { type: string; layer: string; pts: Pt[]; closed: boolean; circle?: { cx: number; cy: number; r: number } }
@@ -213,6 +213,12 @@ export function exportNestDxf(slabs: NestResult['slabs'] | { w: number; h: numbe
       const at = (lx: number, ly: number) => { const q = localToSlab(p, pl, lx, ly); return [X(q.x), Y(q.y)]; }, sg = segLocal(p, pl);
       // קו החיתוך: צורה קטומה / לא מלבנית לפי המתאר, אחרת המלבן
       if (p.outline && pl.segs === 1 && !pl.map) poly('PARTS', p.outline.map((q) => at(q.x, q.y))); else rect('PARTS', X(b.x), Y(b.y + b.h), b.w, b.h);
+      // פינת L בגרונג 45°: קו החיתוך האלכסוני (המשטח מוותר על המשולש, והרגל ממשיכה לתוכו)
+      for (const c of miterCorners(project!).filter((c) => c.a.id === p.id || c.b.id === p.id)) {
+        const a = [c.x1 - p.x, c.y1 - p.y], d = [c.x2 - p.x, c.y2 - p.y], inS = (v: number[]) => v[0] >= sg.x - 1 && v[0] <= sg.x + sg.w + 1 && v[1] >= sg.y - 1 && v[1] <= sg.y + sg.h + 1;
+        if (!inS(a) || !inS(d)) continue;
+        const P = at(a[0], a[1]), Q = at(d[0], d[1]); line('PARTS', P, Q); text('MITER45', (P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2 + 6, 18, '45 CORNER');
+      }
       // פתחים (החלק שבתוך המקטע)
       for (const c of project!.cutouts.filter((c) => c.pieceId === p.id)) {
         const x0 = Math.max(sg.x, c.x), x1 = Math.min(sg.x + sg.w, c.x + c.w), y0 = Math.max(sg.y, c.y), y1 = Math.min(sg.y + sg.h, c.y + c.h); if (x1 - x0 < 1 || y1 - y0 < 1) continue;
