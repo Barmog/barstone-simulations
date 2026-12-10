@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -10,7 +9,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { useStore } from '../store';
 import { Built, buildKitchen, disposeGroup } from './scene';
 import { hideWalls } from './render';
-import { DAY, addLook } from './look';
+import { DAY, EVENING_EXPOSURE, TONE, addLook, envMap } from './look';
 import { Icon } from './icons';
 import { useMobile, useStone } from './util';
 import { stoneFinish } from '../data/lucente';
@@ -27,15 +26,15 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
   useEffect(() => {
     const el = host.current!; let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' }); } catch { setErr('הדפדפן לא תומך בתלת־ממד (WebGL).'); return; }
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92; renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.toneMapping = TONE; renderer.toneMappingExposure = DAY.exposure; renderer.outputColorSpace = THREE.SRGBColorSpace;
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene(); scene.background = new THREE.Color(0xece6dc);
-    const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55;
+    const pm = new THREE.PMREMGenerator(renderer); scene.environment = envMap(pm); scene.environmentIntensity = DAY.env;
     const hemi = new THREE.HemisphereLight(0xffffff, 0xd8cbb6, 0.5); scene.add(hemi);
     let points: THREE.PointLight[] = [];
     const KELVIN: Record<number, number> = { 3000: 0xffb46b, 4000: 0xffdcb4, 6000: 0xdfeaff };
-    const sun = new THREE.DirectionalLight(0xfff1dc, 2.1); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02; sun.shadow.radius = 5; scene.add(sun, sun.target);
+    const sun = new THREE.DirectionalLight(DAY.sunColor, DAY.sun); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02; sun.shadow.radius = DAY.shadowRadius; scene.add(sun, sun.target);
     const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 80);
     // הצללה במגעים ובפינות (GTAO): מתחת לארונות, בין משטח לחיפוי, ליד הכיור. בטלפון — בלי, לטובת מהירות.
     const ao = !still && !matchMedia('(max-width: 820px)').matches, composer = ao ? new EffectComposer(renderer) : null;
@@ -65,7 +64,7 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
         points.forEach((l) => scene.remove(l)); points = [];
         for (const pos of b.lamps.slice(0, 8)) { const l = new THREE.PointLight(color, evening ? 2.6 : 0.5, 4.5, 1.6); l.position.copy(pos); scene.add(l); points.push(l); }
         if (evening) { const c = new THREE.PointLight(color, 5, 9, 1.3); c.position.set(b.center.x, 2.35, b.center.z + 0.4); scene.add(c); points.push(c); }
-        sun.intensity = evening ? 0.12 : DAY.sun; hemi.intensity = evening ? 0.1 : DAY.hemi; scene.environmentIntensity = evening ? 0.16 : DAY.env; renderer.toneMappingExposure = evening ? 1.15 : DAY.exposure;
+        sun.intensity = evening ? 0.12 : DAY.sun; hemi.intensity = evening ? 0.1 : DAY.hemi; scene.environmentIntensity = evening ? 0.16 : DAY.env; renderer.toneMappingExposure = evening ? EVENING_EXPOSURE : DAY.exposure; sun.color.set(DAY.sunColor);
         (scene.background as THREE.Color).set(evening ? 0x24211e : DAY.bg);
         sun.position.set(b.center.x + DAY.sunPos[0], DAY.sunPos[1], b.center.z + DAY.sunPos[2]); sun.target.position.copy(b.center);
         const r = b.radius + 1.6, sc = sun.shadow.camera; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.5; sc.far = 22; sc.updateProjectionMatrix();
