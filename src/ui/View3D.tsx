@@ -13,6 +13,7 @@ import { DAY, EVENING_EXPOSURE, TONE, addLook, envMap } from './look';
 import { Icon } from './icons';
 import { useMobile, useStone } from './util';
 import { stoneFinish } from '../data/lucente';
+import { mergeStatic } from './merge';
 
 type Cam = 'persp' | 'top' | 'front';
 const texCache = new Map<string, Promise<THREE.Texture>>();
@@ -25,7 +26,9 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
   const portal = useStore((s) => s.portal), mobile = useMobile();
   useEffect(() => {
     const el = host.current!; let renderer: THREE.WebGLRenderer;
-    try { renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' }); } catch { setErr('הדפדפן לא תומך בתלת־ממד (WebGL).'); return; }
+    // הצללת פינות (GTAO) רק במחשב: בטלפון — בלי, לטובת מהירות. כשיש שרשרת עיבוד, החלקת הקצוות של הקנבס לא משפיעה על התמונה ורק מבזבזת זיכרון.
+    const ao = !still && !matchMedia('(max-width: 820px)').matches;
+    try { renderer = new THREE.WebGLRenderer({ antialias: !ao, powerPreference: 'high-performance' }); } catch { setErr('הדפדפן לא תומך בתלת־ממד (WebGL).'); return; }
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.toneMapping = TONE; renderer.toneMappingExposure = DAY.exposure; renderer.outputColorSpace = THREE.SRGBColorSpace;
     el.appendChild(renderer.domElement);
@@ -36,11 +39,17 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
     const KELVIN: Record<number, number> = { 3000: 0xffb46b, 4000: 0xffdcb4, 6000: 0xdfeaff };
     const sun = new THREE.DirectionalLight(DAY.sunColor, DAY.sun); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02; sun.shadow.radius = DAY.shadowRadius; scene.add(sun, sun.target);
     const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 80);
-    // הצללה במגעים ובפינות (GTAO): מתחת לארונות, בין משטח לחיפוי, ליד הכיור. בטלפון — בלי, לטובת מהירות.
-    const ao = !still && !matchMedia('(max-width: 820px)').matches, composer = ao ? new EffectComposer(renderer) : null;
+    renderer.shadowMap.autoUpdate = false; // הצל מחושב מחדש רק כשהמטבח או הקירות המוסתרים משתנים, לא בכל פריים של סיבוב
+    // הצללה במגעים ובפינות (GTAO): מתחת לארונות, בין משטח לחיפוי, ליד הכיור.
+    const composer = ao ? new EffectComposer(renderer) : null;
     let gtao: GTAOPass | null = null;
     if (composer) { composer.addPass(new RenderPass(scene, camera)); gtao = new GTAOPass(scene, camera, 600, 400); gtao.blendIntensity = 0.85; gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.4, thickness: 1, scale: 1 }); composer.addPass(gtao); composer.addPass(new OutputPass()); addLook(composer); }
-    const draw = () => { const bl = api.current?.built; if (bl) hideWalls(bl, camera); return composer ? composer.render() : renderer.render(scene, camera); }; // קיר (והארונות שעליו) שבין המצלמה למטבח מוסתר
+    let shown = '';
+    const draw = () => {
+      const bl = api.current?.built;
+      if (bl) { hideWalls(bl, camera); const v = bl.group.children.map((o) => (o.visible ? 1 : 0)).join(''); if (v !== shown) { shown = v; renderer.shadowMap.needsUpdate = true; } } // קיר (והארונות שעליו) שבין המצלמה למטבח מוסתר
+      return composer ? composer.render() : renderer.render(scene, camera);
+    };
     const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = 0.09; controls.maxPolarAngle = Math.PI / 2 - 0.03; controls.minDistance = 0.8; controls.maxDistance = 18;
     let dirty = true, raf = 0, group: THREE.Group | null = null, first = true;
     const size = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; renderer.setSize(w, h, false); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; camera.aspect = w / h; camera.updateProjectionMatrix(); composer?.setPixelRatio(renderer.getPixelRatio()); composer?.setSize(w, h); dirty = true; };
@@ -54,11 +63,18 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
       if (c === 'front') camera.position.set(b.center.x, 1.25, b.center.z + d * 1.02);
       controls.update(); dirty = true;
     };
-    const loop = () => { raf = requestAnimationFrame(loop); if (!still) controls.update(); if (dirty) { dirty = false; draw(); } };
+    // מכשיר חלש: בזמן סיבוב, כשהפריימים איטיים, מרנדרים זמנית ברזולוציה נמוכה יותר; כשהתנועה נעצרת — פריים מלא וחד כמו תמיד
+    const fullPR = renderer.getPixelRatio(); let low = false, prevT = 0, slow = 0, lastMove = 0, moving = false;
+    controls.addEventListener('start', () => (moving = true)); controls.addEventListener('end', () => (moving = false));
+    const adapt = (t: number) => {
+      if (dirty && (moving || t - lastMove < 300)) { if (prevT && t - prevT > 50) slow++; else if (prevT) slow = Math.max(0, slow - 1); prevT = t; lastMove = t; if (!low && slow >= 3) { low = true; renderer.setPixelRatio(fullPR * 0.6); size(); } }
+      else { prevT = 0; slow = 0; if (low && !moving && t - lastMove > 250) { low = false; renderer.setPixelRatio(fullPR); size(); } }
+    };
+    const loop = (t = 0) => { raf = requestAnimationFrame(loop); if (!still) { controls.update(); adapt(t); } if (dirty) { dirty = false; draw(); if (api.current?.built && !renderer.domElement.dataset.drawn) { renderer.domElement.dataset.drawn = '1'; dispatchEvent(new Event('bs-3d-drawn')); } } };
     api.current = {
       rebuild(b, light, kelvin) {
         if (group) { scene.remove(group); disposeGroup(group); }
-        group = b.group; scene.add(group); api.current!.built = b;
+        mergeStatic(b.group); group = b.group; scene.add(group); api.current!.built = b;
         // תאורת יום / ערב וגוון הנורות (3000K חם · 4000K ניטרלי · 6000K קר)
         const evening = light === 'evening', color = KELVIN[kelvin] || KELVIN[4000];
         points.forEach((l) => scene.remove(l)); points = [];
@@ -68,7 +84,7 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
         (scene.background as THREE.Color).set(evening ? 0x24211e : DAY.bg);
         sun.position.set(b.center.x + DAY.sunPos[0], DAY.sunPos[1], b.center.z + DAY.sunPos[2]); sun.target.position.copy(b.center);
         const r = b.radius + 1.6, sc = sun.shadow.camera; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.5; sc.far = 22; sc.updateProjectionMatrix();
-        if (first) { place('persp', b); first = false; } dirty = true;
+        if (first) { place('persp', b); first = false; } shown = ''; renderer.shadowMap.needsUpdate = true; dirty = true;
       },
       cam(c) { if (api.current?.built) place(c, api.current.built); },
       focus() { const b = api.current?.built, s = b?.sinks[0]; if (!b || !s) return; const k = s.z > b.center.z ? -1 : 1; controls.target.set(s.x, s.y - 0.08, s.z); camera.position.set(s.x - 0.25, s.y + 0.95, s.z + 0.95 * k); controls.update(); dirty = true; },
