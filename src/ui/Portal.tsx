@@ -40,7 +40,7 @@ export function Portal({ token }: { token: string }) {
   const [name, setName] = useState(''), [sig, setSig] = useState<string | null>(null), [agree, setAgree] = useState(false), [note, setNote] = useState('');
   const [busy, setBusy] = useState(false), [signed, setSigned] = useState<{ at: string; name: string; sig: string } | null>(null);
   const original = useRef<string>(''), origStone = useRef<unknown>(null), stones = useStore((s) => s.stones);
-  const { shots: jshots } = useJointShots(project, nest, stone.url, project ? stoneFinish(project, stone.en) : 'polished', 1000, 660);
+  const { shots: jshots } = useJointShots(project, nest, stone.url, project ? stoneFinish(project, stone) : 'polished', 1000, 660);
 
   useEffect(() => {
     useStore.getState().loadStones();
@@ -58,7 +58,7 @@ export function Portal({ token }: { token: string }) {
   const changed = JSON.stringify(project.manual || {}) !== original.current, overlap = !!nest?.overlaps?.length;
   const flat = project.pieces.filter((p) => !isVertical(p)), sinks = project.cutouts.filter((c) => c.kind === 'sink');
   // "נסו דגם אחר": תצוגה בלבד אצל הלקוח — ההזמנה לא משתנה, וחותמים רק על הדגם שבהזמנה
-  const trying = String(project.stoneId ?? '') !== String(origStone.current ?? ''), others = stones.filter((x) => x.hasImage !== false && x.url).slice(0, 60);
+  const trying = String(project.stoneId ?? '') !== String(origStone.current ?? ''), others = stones.filter((x) => x.hasImage !== false && x.url).slice(0, 200);
   const tryStone = (id: unknown) => useStore.getState().apply((p) => ({ ...p, stoneId: id as never }));
   const askFor = () => { const t = `מעוניין/ת לקבל הצעה גם לדגם ${stoneLabel(stone)}.`; setNote((n) => (n.includes(t) ? n : (n ? n + ' ' : '') + t)); useStore.getState().setToast('הבקשה נוספה להערה לנציג, ותישלח עם האישור'); };
   const reset = () => useStore.getState().apply((p) => ({ ...p, manual: JSON.parse(original.current) }));
@@ -85,7 +85,7 @@ export function Portal({ token }: { token: string }) {
       <p className="p-tip">אפשר לסובב את המטבח באצבע, להתקרב ולבחור זווית. כפתור "כיור" מתקרב לאזור הכיור.</p>
 
       <section className="p-card">
-        <div className="p-stone"><i style={{ backgroundImage: `url("${stone.thumb || stone.url}")` }} /><div><span className="eyebrow">{trying ? 'דגם לניסיון (לא בהזמנה)' : 'האבן שנבחרה'}</span><b>{stoneLabel(stone)}</b><small>{FINISH_HE[stoneFinish(project, stone.en)]} · {project.thickness} מ"מ · {project.apronH ? `קנט ${cm(project.apronH)} ס"מ` : 'קנט ישר'}</small></div></div>
+        <div className="p-stone"><i style={{ backgroundImage: `url("${stone.thumb || stone.url}")` }} /><div><span className="eyebrow">{trying ? 'דגם לניסיון (לא בהזמנה)' : 'האבן שנבחרה'}</span><b>{stoneLabel(stone)}</b><small>{FINISH_HE[stoneFinish(project, stone)]} · {project.thickness} מ"מ · {project.apronH ? `קנט ${cm(project.apronH)} ס"מ` : 'קנט ישר'}</small></div></div>
         <div className="p-facts">
           {flat.map((p) => <div key={p.id}><b>{letter(project.pieces.indexOf(p))}</b><span>{p.name}</span><small><span className="mono">{cm(Math.max(p.w, p.h))}×{cm(Math.min(p.w, p.h))}</span> ס"מ</small></div>)}
           {sinks.map((c) => <div key={c.id}><b>⌂</b><span>{c.built ? 'כיור בנוי מאבן' : 'כיור'}{c.drainCover ? ' עם ונטיל' : ''}</span><small><span className="mono">{cm(c.w)}×{cm(c.h)}</span> ס"מ</small></div>)}

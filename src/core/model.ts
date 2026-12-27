@@ -36,7 +36,7 @@ export interface Piece {
   grainLock: boolean;
   /** היכן לשים חיבור כשהחלק ארוך מהלוח: אוטומטי (רחוק מפתחים), במרכז הכיור או במרכז הכיריים. */
   joint?: 'auto' | 'sink' | 'cooktop';
-  /** חיבור הפינה עם המשטח הסמוך: ישר או גרונג 45°. */
+  /** חיבור הפינה עם המשטח הסמוך: ישר או 45°. */
   corner?: 'butt' | 'miter';
   /** מיקומי חיבור ידניים לאורך החלק (מ"מ מתחילתו). ריק = לפי joint. */
   jointAt?: number[];
@@ -128,7 +128,7 @@ export interface Project {
   /** חזיתות ארונות מבריקות (לכה) במקום מט. */
   cabinetGloss?: boolean;
   /** גימור פני האבן: מבריק / מט / סטרקצ׳ר (לפי מה שהדגם מגיע בו). */
-  finish?: 'polished' | 'matte' | 'structure';
+  finish?: 'polished' | 'matte' | 'structure' | 'lappato' | 'brushed' | 'silk';
   /** מכשירים בהדמיה: קולט אדים, מקרר ותנור בארון גבוה. */
   appliances?: boolean;
   /** דגם וגימור הברז מהקטלוג. */
@@ -260,31 +260,64 @@ export function sinkNet(cabinet: number, built: boolean, thickness: number) {
   return { w: Math.max(250, Math.round(w)), h: 400 };
 }
 
-/** פינות: חלק שנפגש עם חלק אחר בצלע משותפת. מחזיר את קו החיבור (ישר או אלכסון 45°). */
-export function corners(p: Project): { a: Piece; b: Piece; x1: number; y1: number; x2: number; y2: number; miter: boolean }[] {
+/** פינות: חלק שנפגש עם חלק אחר בצלע משותפת. מחזיר את קו החיבור: ישר, או אלכסון 45° מהפינה הפנימית לחיצונית.
+ *  בחיבור 45° החלק a מחזיק את ריבוע הפינה ומוותר על חצי ממנו (משולש), והחלק b ממשיך לתוכו. leg = החלק הניצב (הרגל). */
+export function corners(p: Project): { a: Piece; b: Piece; leg: Piece; x1: number; y1: number; x2: number; y2: number; miter: boolean }[] {
   const flat = p.pieces.filter((q) => !isVertical(q) && q.kind !== 'panel'), out = [];
   for (const b of flat) for (const a of flat) {
     if (a === b || b.h <= b.w) continue; // b = הרגל (ארוכה לאורך y)
-    const below = Math.abs(b.y - (a.y + a.h)) < 3, above = Math.abs(b.y + b.h - a.y) < 3;
-    // רגל בגובה מלא (המשטח הראשי נצמד לצד שלה): החיבור אנכי, בקצה המשטח הראשי
+    const below = Math.abs(b.y - (a.y + a.h)) < 3, above = Math.abs(b.y + b.h - a.y) < 3, miter = b.corner === 'miter' || a.corner === 'miter';
+    // רגל בגובה מלא (המשטח הראשי נצמד לצד שלה): ריבוע הפינה שייך לרגל
     const sideR = Math.abs(b.x - (a.x + a.w)) < 3, sideL = Math.abs(b.x + b.w - a.x) < 3;
     if ((sideR || sideL) && !(below || above) && a.w > a.h && b.y <= a.y + 3 && b.y + b.h >= a.y + a.h - 3) {
-      const ex = sideR ? b.x : b.x + b.w; out.push({ a, b, x1: ex, y1: a.y, x2: ex, y2: a.y + a.h, miter: b.corner === 'miter' }); continue;
+      const ex = sideR ? b.x : b.x + b.w, far = sideR ? b.x + b.w : b.x;
+      // 45° אפשרי רק כשקצה הרגל מיושר עם המשטח (L). כשהרגל ממשיכה לשני הכיוונים (T) החיבור נשאר ישר
+      const top = Math.abs(b.y - a.y) < 3, bottom = Math.abs(b.y + b.h - a.y - a.h) < 3;
+      if (miter && (top || bottom)) { out.push({ a: b, b: a, leg: b, x1: ex, y1: top ? a.y + a.h : a.y, x2: far, y2: top ? a.y : a.y + a.h, miter }); continue; }
+      out.push({ a, b, leg: b, x1: ex, y1: a.y, x2: ex, y2: a.y + a.h, miter: false }); continue;
     }
     if (!(below || above) || b.x < a.x - 3 || b.x + b.w > a.x + a.w + 3) continue;
-    const ey = below ? a.y + a.h : a.y, miter = b.corner === 'miter';
-    if (!miter) { out.push({ a, b, x1: b.x, y1: ey, x2: b.x + b.w, y2: ey, miter }); continue; }
+    const ey = below ? a.y + a.h : a.y;
+    if (!miter) { out.push({ a, b, leg: b, x1: b.x, y1: ey, x2: b.x + b.w, y2: ey, miter }); continue; }
     const outerRight = b.x + b.w / 2 > a.x + a.w / 2, oy = below ? a.y : a.y + a.h;
-    out.push({ a, b, x1: outerRight ? b.x : b.x + b.w, y1: ey, x2: outerRight ? b.x + b.w : b.x, y2: oy, miter });
+    out.push({ a, b, leg: b, x1: outerRight ? b.x : b.x + b.w, y1: ey, x2: outerRight ? b.x + b.w : b.x, y2: oy, miter });
   }
   return out;
 }
 
-/** פינות בגרונג 45° (קו אלכסוני מהפינה הפנימית לחיצונית). המשטח a מוותר על המשולש בפינה, והרגל b ממשיכה לתוכו. */
-export const miterCorners = (p: Project) => corners(p).filter((c) => c.miter && Math.abs(c.x1 - c.x2) > 1 && Math.abs(c.y1 - c.y2) > 1);
-/** רגל בגרונג 45° שהפינה שלה בתחילתה (הרגל יוצאת מתחת למשטח): כמה היא ממשיכה לפני תחילתה, לתוך הפינה. 0 = הפינה בסוף הרגל או שאין. */
-export function miterLead(p: Project, q: Piece): number {
-  return miterCorners(p).some((c) => c.b.id === q.id && Math.min(c.y1, c.y2) < q.y - 1) ? pieceWid(q) : 0;
+/** פינות בחיבור 45° (קו אלכסוני מהפינה הפנימית לחיצונית). */
+export const miterCorners = (p: Project) => corners(p).filter((c) => c.miter);
+/** כמה חלק ממשיך לתוך ריבוע הפינה בחיבור 45°: לפני תחילתו (lead) ואחרי סופו (tail), לאורך הציר הארוך שלו. */
+export function miterExt(p: Project, q: Piece): { lead: number; tail: number } {
+  const out = { lead: 0, tail: 0 }; if (isVertical(q)) return out;
+  const lx = longIsX(q), s0 = lx ? q.x : q.y, s1 = s0 + pieceLen(q);
+  for (const c of miterCorners(p)) if (c.b.id === q.id) {
+    const lo = lx ? Math.min(c.x1, c.x2) : Math.min(c.y1, c.y2), hi = lx ? Math.max(c.x1, c.x2) : Math.max(c.y1, c.y2);
+    if (lo < s0 - 3) out.lead = Math.max(out.lead, s0 - lo); if (hi > s1 + 3) out.tail = Math.max(out.tail, hi - s1);
+  }
+  return out;
+}
+/** סוג החיבור בפינות של החלק (מכל אחד משני הצדדים). null = החלק לא נוגע בפינה. */
+export function cornerOf(p: Project, id: string): 'butt' | 'miter' | null {
+  const cs = corners(p).filter((c) => c.a.id === id || c.b.id === id); return cs.length ? (cs.some((c) => c.miter) ? 'miter' : 'butt') : null;
+}
+/** קביעת סוג החיבור בפינות (של חלק מסוים, או בכל הפינות). נשמר תמיד על הרגל, כך ששני החלקים בפינה מסכימים. */
+export function setCorner(p: Project, kind: 'butt' | 'miter', id?: string): Project {
+  const cs = corners(p).filter((c) => !id || c.a.id === id || c.b.id === id), legs = new Set(cs.map((c) => c.leg.id)), all = new Set(cs.flatMap((c) => [c.a.id, c.b.id]));
+  // משטח שסומן בעבר על עצמו: מעבירים את הסימון לרגליים של הפינות האחרות שלו, כדי שהן לא ישתנו
+  const keep = new Set(corners(p).filter((c) => c.miter && !cs.some((x) => x.leg.id === c.leg.id)).map((c) => c.leg.id));
+  return { ...p, pieces: p.pieces.map((q) => (legs.has(q.id) ? { ...q, corner: kind } : keep.has(q.id) ? { ...q, corner: 'miter' as const } : all.has(q.id) && q.corner ? { ...q, corner: undefined } : q)) };
+}
+/** החלק החשוף של צלע (מ"מ לאורך הצלע): בלי הקטעים שבהם משטח אחר צמוד אליה. שם אין קנט, יש חיבור. */
+export function openSpans(p: Project, q: Piece, s: Side): [number, number][] {
+  const e = hostEdge(q, s); let parts: [number, number][] = [[0, e.len]];
+  const lx = Math.abs(e.dx) > 0.5, s0 = lx ? e.x : e.y;
+  for (const c of corners(p)) { const o = c.a.id === q.id ? c.b : c.b.id === q.id ? c.a : null; if (!o) continue;
+    const touch = lx ? Math.abs(e.y - o.y) < 3 || Math.abs(e.y - o.y - o.h) < 3 : Math.abs(e.x - o.x) < 3 || Math.abs(e.x - o.x - o.w) < 3;
+    const inward = lx ? (s === 'front' ? Math.abs(e.y - o.y) < 3 : Math.abs(e.y - o.y - o.h) < 3) : (s === 'right' ? Math.abs(e.x - o.x) < 3 : Math.abs(e.x - o.x - o.w) < 3);
+    if (!touch || !inward) continue; const a = (lx ? o.x : o.y) - s0, b = a + (lx ? o.w : o.h);
+    parts = parts.flatMap(([u, v]) => [[u, Math.min(v, a)], [Math.max(u, b), v]] as [number, number][]).filter(([u, v]) => v - u > 1); }
+  return parts;
 }
 /** מצולע (קמור) חתוך בחצי־מישור: נשאר הצד של הקו (a→b) שבו נמצאת הנקודה keep. */
 export function clipPoly(poly: Pt[], a: Pt, b: Pt, keep: Pt): Pt[] {
@@ -296,15 +329,15 @@ export function clipPoly(poly: Pt[], a: Pt, b: Pt, keep: Pt): Pt[] {
   });
   return out;
 }
-/** צורת החלק בתוכנית אחרי חיתוך הגרונג בפינות (בקואורדינטות מקומיות של החלק): מלבן r, מוארך לתוך הפינה ברגל, וחתוך באלכסון. null = אין גרונג בחלק. */
+/** צורת החלק בתוכנית אחרי חיתוך 45° בפינות (בקואורדינטות מקומיות של החלק): מלבן r, מוארך לתוך הפינה וחתוך באלכסון. null = אין חיבור 45° בחלק. */
 export function miterShape(p: Project, q: Piece, r = { x: 0, y: 0, w: q.w, h: q.h }): Pt[] | null {
   const cs = miterCorners(p).filter((c) => c.a.id === q.id || c.b.id === q.id); if (!cs.length) return null;
   let poly: Pt[] = [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }];
   for (const c of cs) {
-    const leg = c.b.id === q.id, a = { x: c.x1 - q.x, y: c.y1 - q.y }, b = { x: c.x2 - q.x, y: c.y2 - q.y };
-    if (leg) { // הרגל: מוארכת עד הצלע החיצונית של המשטח (רק המקטע שנוגע בפינה)
-      const top = Math.min(a.y, b.y), bot = Math.max(a.y, b.y);
-      poly = poly.map((v) => (top < 0 && Math.abs(v.y) < 0.5 ? { x: v.x, y: top } : bot > q.h && Math.abs(v.y - q.h) < 0.5 ? { x: v.x, y: bot } : v));
+    const ext = c.b.id === q.id, a = { x: c.x1 - q.x, y: c.y1 - q.y }, b = { x: c.x2 - q.x, y: c.y2 - q.y };
+    if (ext) { // החלק שממשיך לתוך הפינה: מוארך עד הצלע החיצונית (רק המקטע שנוגע בפינה)
+      const k = longIsX(q) ? 'x' : 'y', L = pieceLen(q), lo = Math.min(a[k], b[k]), hi = Math.max(a[k], b[k]);
+      poly = poly.map((v) => (lo < -3 && Math.abs(v[k]) < 0.5 ? { ...v, [k]: lo } : hi > L + 3 && Math.abs(v[k] - L) < 0.5 ? { ...v, [k]: hi } : v));
     }
     poly = clipPoly(poly, a, b, { x: q.w / 2, y: q.h / 2 }); // נשאר הצד של מרכז החלק
   }

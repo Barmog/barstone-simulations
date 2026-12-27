@@ -1,6 +1,6 @@
 // הצעות שדרוג לאיש המכירות: כל הצעה מראה מה היא מוסיפה ומה המחיר שלה באבן (מ"ר ולוחות).
 import { runningMeters } from './pricing';
-import { Project, SIDE_HE, Side, isVertical, piece as mkPiece } from './model';
+import { Project, SIDE_HE, Side, corners, isVertical, setCorner, piece as mkPiece } from './model';
 import { NestResult, nest } from './nesting';
 
 export interface Upgrade { id: string; title: string; pitch: string; active: boolean; apply: (p: Project) => Project; dSlabs: number; dArea: number; /** תוספת מטר רץ. */ dRm: number }
@@ -31,10 +31,10 @@ export function upgrades(p: Project, base: NestResult): Upgrade[] {
     const on = sinks.every((c) => c.built);
     out.push({ id: 'built-sink', title: 'כיור בנוי מאבן', pitch: 'הכיור נחתך מאותו לוח, בלי פס נירוסטה — המשטח והכיור נראים כיחידה אחת.', active: on, apply: (pr) => ({ ...pr, cutouts: pr.cutouts.map((c) => (c.kind === 'sink' ? { ...c, built: !on } : c)) }) });
   }
-  const legs = flat.filter((q) => q.kind === 'counter' && q.h > q.w);
-  if (legs.length) {
-    const on = legs.every((q) => q.corner === 'miter');
-    out.push({ id: 'miter', title: 'חיבור פינה בגרונג 45°', pitch: p.bookmatch === 'yes' ? 'החיבור יוצא באלכסון והגיד נפתח כמו ספר סביב הפינה, במקום קו ישר לרוחב המשטח.' : 'החיבור יוצא באלכסון מהפינה הפנימית לחיצונית, במקום קו ישר לרוחב המשטח.', active: on, apply: (pr) => ({ ...pr, pieces: pr.pieces.map((q) => (legs.some((l) => l.id === q.id) ? { ...q, corner: on ? 'butt' : 'miter' } : q)) }) });
+  const cs = corners(p);
+  if (cs.length) {
+    const on = cs.every((c) => c.miter);
+    out.push({ id: 'miter', title: 'חיבור פינה ב־45 מעלות', pitch: p.bookmatch === 'yes' ? 'החיבור יוצא באלכסון והגיד נפתח כמו ספר סביב הפינה, במקום קו ישר לרוחב המשטח.' : 'החיבור יוצא באלכסון מהפינה הפנימית לחיצונית, במקום קו ישר לרוחב המשטח.', active: on, apply: (pr) => setCorner(pr, on ? 'butt' : 'miter') });
   }
   if (flat.length) {
     const on = p.apronH >= 60;

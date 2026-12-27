@@ -1,8 +1,8 @@
 // תצוגת הנסטינג: כל לוח עם תמונת האבן האמיתית, החלקים שנחתכים ממנו ופסי הקנט.
 // אפשר לגרור חלק על הלוח, לסובב אותו ולהעביר אותו ללוח אחר — שאר החלקים מסתדרים סביבו.
 import { useRef, useState } from 'react';
-import { Project, corners, letter } from '../core/model';
-import { NestResult, Placement, isBody, localToSlab, plTurn, segLocal } from '../core/nesting';
+import { Project, corners, letter, setCorner } from '../core/model';
+import { NestResult, Placement, isBody, localToSlab, plTurn, segCut, segLocal } from '../core/nesting';
 import { splashParts, splashPieces } from '../core/model';
 import { useStore } from '../store';
 import { useStone } from './util';
@@ -14,14 +14,14 @@ export function CornerNote({ project, nest, edit, onApply, only }: { project: Pr
   const tag = (id: string) => letter(project.pieces.findIndex((q) => q.id === id)), name = (id: string) => project.pieces.find((q) => q.id === id)?.name || '';
   return (
     <div className="cornernote">
-      {list.map((c) => <div key={c.b} className={`cn ${c.status}`}>
+      {list.map((c) => <div key={`${c.a}-${c.b}`} className={`cn ${c.status}`}>
         <b className="mono">{tag(c.a)}↔{tag(c.b)}</b>
         {c.status === 'on' ? <span>הגיד ממשיך סביב הפינה{c.mode === 'fold' ? ` — "${name(c.b)}" נחתך מהלוח המראה (B), ושני החלקים נפתחים כמו ספר על קו ה${c.miter ? '-45°' : 'חיבור'}` : ` — "${name(c.b)}" נחתך צמוד ל"${name(c.a)}" באותו לוח`}{c.extra ? ` (+${c.extra} לוח)` : ''}</span>
           : c.status === 'costs' ? <span>גיד רציף בפינה אפשרי, אבל מוסיף {c.extra === 1 ? 'לוח אחד' : `${c.extra} לוחות`}. כרגע נבחר החיסכון.</span>
-          : <span>בפינה הגיד לא ממשיך: {project.bookmatch === 'yes' ? (c.miter ? 'אין מקום מתאים בלוח המראה' : 'בחיבור ישר הרגל ארוכה מדי — בגרונג 45° זה אפשרי') : 'אפשרי רק בדגם בוק־מאץ׳ עם גרונג 45°, או ב-L קטן שנכנס כולו בלוח אחד'}</span>}
+          : <span>בפינה הגיד לא ממשיך: {project.bookmatch === 'yes' ? (c.miter ? 'אין מקום מתאים בלוח המראה' : 'בחיבור ישר הרגל ארוכה מדי — ב־45 מעלות זה אפשרי') : 'אפשרי רק בדגם בוק־מאץ׳ עם חיבור ב־45 מעלות, או ב-L קטן שנכנס כולו בלוח אחד'}</span>}
         {edit && onApply && c.status === 'costs' && <button className="btn sm" onClick={() => onApply((p) => ({ ...p, cornerVein: 'always', manual: undefined }))}>גיד רציף (+{c.extra === 1 ? 'לוח' : `${c.extra} לוחות`})</button>}
         {edit && onApply && c.status === 'on' && !!c.extra && <button className="btn sm" onClick={() => onApply((p) => ({ ...p, cornerVein: undefined, manual: undefined }))}>העדף חיסכון</button>}
-        {edit && onApply && c.status === 'impossible' && project.bookmatch === 'yes' && !c.miter && <button className="btn sm" onClick={() => onApply((p) => ({ ...p, pieces: p.pieces.map((q) => (q.id === c.b ? { ...q, corner: 'miter' as const } : q)) }))}>החלף לגרונג 45°</button>}
+        {edit && onApply && c.status === 'impossible' && project.bookmatch === 'yes' && !c.miter && <button className="btn sm" onClick={() => onApply((p) => setCorner(p, 'miter', c.leg))}>החלף ל־45 מעלות</button>}
       </div>)}
     </div>
   );
@@ -41,11 +41,11 @@ export function Slabs({ readOnly }: { readOnly?: boolean }) {
   const put = (pl: Placement, patch: Partial<{ slab: number; x: number; y: number; turn: number; cx: number; cy: number }>) => apply((p) => ({ ...p, manual: { ...(p.manual || {}), [pl.key]: { slab: pl.slab, x: pl.block.x, y: pl.block.y, turn: plTurn(pl), ...patch } } }), `nest-${pl.key}`);
   // סיבוב ב-90° בכל לחיצה (גיד נעול: 180°), סביב מרכז החלק — החלק נשאר במקומו על הלוח
   // חלק שארוך מרוחב הלוח לא נעמד ב-90°: עוברים ישר ל-180°
-  // night-corner: קו החיבור בפינה על הלוח — אלכסון הגרונג (קו חיתוך נוסף), ובגיד רציף גם הקו שעליו הגיד ממשיך
+  // night-corner: קו החיבור בפינה על הלוח — אלכסון ה־45 (קו חיתוך נוסף), ובגיד רציף גם הקו שעליו הגיד ממשיך
   const cs = corners(project);
-  const cornerLines = (pl: Placement) => { const q = byId.get(pl.pieceId); if (!q || !isBody(pl)) return []; const s = segLocal(q, pl), inS = (v: { x: number; y: number }) => v.x >= s.x - 1 && v.x <= s.x + s.w + 1 && v.y >= s.y - 1 && v.y <= s.y + s.h + 1;
+  const cornerLines = (pl: Placement) => { const q = byId.get(pl.pieceId); if (!q || !isBody(pl)) return []; const s = segCut(q, pl), inS = (v: { x: number; y: number }) => v.x >= s.x - 1 && v.x <= s.x + s.w + 1 && v.y >= s.y - 1 && v.y <= s.y + s.h + 1;
     return cs.filter((c) => (c.a.id === q.id || c.b.id === q.id) && (c.miter || !!pl.corner)).flatMap((c) => { const a = { x: c.x1 - q.x, y: c.y1 - q.y }, b = { x: c.x2 - q.x, y: c.y2 - q.y }; if (!inS(a) || !inS(b)) return [];
-      return [{ k: c.b.id, A: localToSlab(q, pl, a.x, a.y), B: localToSlab(q, pl, b.x, b.y), miter: c.miter, on: !!pl.corner }]; }); };
+      return [{ k: `${c.a.id}-${c.b.id}`, A: localToSlab(q, pl, a.x, a.y), B: localToSlab(q, pl, b.x, b.y), miter: c.miter, on: !!pl.corner }]; }); };
   const fits90 = (pl: Placement) => pl.block.h <= nest.slabs[pl.slab].w && pl.block.w <= nest.slabs[pl.slab].h;
   const turn = (pl: Placement) => {
     const step = canRot(pl) && fits90(pl) ? 1 : 2, b = pl.block, swap = step % 2 === 1, sl = nest.slabs[pl.slab], mg = project.margin;

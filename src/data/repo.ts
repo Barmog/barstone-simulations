@@ -2,7 +2,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { Project, fromTemplate, piece } from '../core/model';
 import { runningMeters } from '../core/pricing';
-import { LUCENTE } from './lucente';
+import { Finish, LUCENTE } from './lucente';
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_KEY as string | undefined;
@@ -28,7 +28,7 @@ export interface OrderMetrics { rm?: number; slabs?: number; utilization?: numbe
 /** אישור אחרי מדידה: מי אישר, מתי, וטביעת האצבע של המידות שאושרו (שינוי אחרי האישור מבטל אותו). */
 export interface Approval { at: string; by: string; hash: string; note?: string }
 export interface Order { odoo_id?: number | null; odoo_name?: string | null; odoo_sent_at?: string | null; approval?: Approval | null; fb_object?: number | null; fb_id?: string | null; fb_sent_at?: string | null; id: string; customer_id: string; title: string; order_no?: string | null; status: OrderStatus; stone_id: number | null; project: Project; metrics: OrderMetrics; created_at: string; updated_at: string }
-export interface Stone { id: number | string; name: string; color?: string | null; url: string; slab: boolean; stock: 'yes' | 'no' | 'unknown'; hasImage: boolean; bookmatch?: boolean | null; en?: string | null; novo?: string | null; thumb?: string; series?: string | null }
+export interface Stone { id: number | string; name: string; color?: string | null; url: string; slab: boolean; stock: 'yes' | 'no' | 'unknown'; hasImage: boolean; bookmatch?: boolean | null; en?: string | null; novo?: string | null; thumb?: string; series?: string | null; /** הגימורים שהדגם מגיע בהם, לפי Odoo. */ finishes?: Finish[] | null }
 /** שם דגם לתצוגה: עברית ולצידה השם באנגלית (LUCENTE). */
 export const stoneLabel = (s: { name: string; en?: string | null }) => (s.en ? `${s.name} · ${s.en}` : s.name);
 export const STATUS_HE: Record<OrderStatus, string> = { draft: 'טיוטה', review: 'לעיון הלקוח', approved: 'אושר', production: 'בייצור', done: 'הושלם' };
@@ -62,9 +62,9 @@ try { seedDemo(); } catch { /* אחסון חסום — ממשיכים בלי ד�
 
 export const repo = {
   async stones(): Promise<Stone[]> {
-    if (!sb) return LUCENTE.map(([slug, name, en, series, novo], i): Stone => ({ id: `lu${i}`, name, en, series, novo: novo || null, url: `${SITE}slabs/${slug}.jpg`, thumb: `${SITE}slabs/t/${slug}.jpg`, slab: true, stock: 'unknown', hasImage: true }));
+    if (!sb) return LUCENTE.map(([slug, name, en, series, novo, finishes], i): Stone & { off: boolean } => ({ off: !finishes, finishes, id: `lu${i}`, name, en, series, novo: novo || null, url: `${SITE}slabs/${slug}.jpg`, thumb: `${SITE}slabs/t/${slug}.jpg`, slab: true, stock: 'unknown', hasImage: true })).filter((s) => !s.off);
     // מנסים את העמודות החדשות קודם, ונופלים אחורה אם המסד עוד לא עודכן
-    const cols = ['id,name,color,tile_path,slab_path,supplier,in_stock,bookmatch,name_en,novo_name,novo_no,active,series', 'id,name,color,tile_path,slab_path,supplier,in_stock,bookmatch,name_en,novo_name,novo_no,active', 'id,name,color,tile_path,slab_path,supplier,in_stock,bookmatch', 'id,name,color,tile_path,slab_path,supplier'];
+    const cols = ['id,name,color,tile_path,slab_path,supplier,in_stock,bookmatch,name_en,novo_name,novo_no,active,series,finishes', 'id,name,color,tile_path,slab_path,supplier,in_stock,bookmatch,name_en,novo_name,novo_no,active,series', 'id,name,color,tile_path,slab_path,supplier,in_stock,bookmatch,name_en,novo_name,novo_no,active', 'id,name,color,tile_path,slab_path,supplier,in_stock,bookmatch', 'id,name,color,tile_path,slab_path,supplier'];
     let data: any[] | null = null;
     for (const c of cols) { const r = await sb.from('stones').select(c).order('name'); if (!r.error) { data = r.data; break; } }
     if (!data?.length) return LOCAL_STONES;
@@ -73,7 +73,7 @@ export const repo = {
     const slabUrl = (path: string) => (path.startsWith('site:') ? SITE + path.slice(5) : sb!.storage.from('slabs').getPublicUrl(path).data.publicUrl);
     return data
       .filter((s: any) => s.active !== false)
-      .map((s: any): Stone => ({ id: s.id, name: s.name, en: s.name_en, series: s.series, novo: [s.novo_name, s.novo_no].filter(Boolean).join(' · ') || null, color: s.color, slab: !!s.slab_path, stock: s.in_stock || 'unknown', hasImage: !!(s.slab_path || s.tile_path), bookmatch: s.bookmatch, thumb: s.slab_path?.startsWith('site:slabs/') ? SITE + 'slabs/t/' + s.slab_path.slice(11) : undefined, url: s.slab_path ? slabUrl(s.slab_path) : s.tile_path ? sb!.storage.from('tiles').getPublicUrl(s.tile_path).data.publicUrl : STONE_FALLBACK }))
+      .map((s: any): Stone => ({ id: s.id, name: s.name, en: s.name_en, series: s.series, finishes: s.finishes, novo: [s.novo_name, s.novo_no].filter(Boolean).join(' · ') || null, color: s.color, slab: !!s.slab_path, stock: s.in_stock || 'unknown', hasImage: !!(s.slab_path || s.tile_path), bookmatch: s.bookmatch, thumb: s.slab_path?.startsWith('site:slabs/') ? SITE + 'slabs/t/' + s.slab_path.slice(11) : undefined, url: s.slab_path ? slabUrl(s.slab_path) : s.tile_path ? sb!.storage.from('tiles').getPublicUrl(s.tile_path).data.publicUrl : STONE_FALLBACK }))
       .sort((a, b) => Number(b.hasImage) - Number(a.hasImage) || rank[a.stock] - rank[b.stock] || a.name.localeCompare(b.name, 'he'));
   },
   async updateStone(sid: number | string, patch: { in_stock?: string; bookmatch?: boolean | null; name?: string }) { if (sb) ok(await sb.from('stones').update(patch).eq('id', sid).select('id')); },

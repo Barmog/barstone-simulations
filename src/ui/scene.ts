@@ -1,7 +1,7 @@
 // בניית סצנת התלת־ממד מתוך מודל המטבח. יחידות: מטר. x בתוכנית → x, y בתוכנית → z, גובה → y.
 import { Finish } from '../data/lucente';
 import * as THREE from 'three';
-import { apronOf, bowlSplit, Cutout, PLINTH_H, chamferOutline, Piece, Project, SEAT_DEPTH, Side, UPPER_TOP, chairCount, cornerExt, corners, fallReturns, hostEdge, splashParts, isVertical, longIsX, upperBottom, miterLead, miterShape, pieceLen, pieceWid } from '../core/model';
+import { apronOf, bowlSplit, Cutout, PLINTH_H, chamferOutline, Piece, Project, SEAT_DEPTH, Side, UPPER_TOP, chairCount, cornerExt, corners, fallReturns, hostEdge, splashParts, isVertical, longIsX, upperBottom, miterExt, miterShape, openSpans, pieceLen, pieceWid } from '../core/model';
 import { NestResult, Placement, Rect, isBody, localToSlab, segLocal } from '../core/nesting';
 import { FINISHES, faucetById, floorById } from '../core/catalog';
 
@@ -82,8 +82,9 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   const group = new THREE.Group(), H = project.counterH, T = project.thickness;
   // גימור האבן: מבריק = השתקפות חדה של החדר; מט = פיזור רך; סטרקצ׳ר = מרקם עדין מתוך הגיד עצמו
   // מבריק: שכבת ברק חדה מעל בסיס מעט רך (כמו פורצלן מלוטש — רואים בו את החלון והמנורות); מט: ברק רך ומפוזר ולא "גיר"
-  const FIN = { polished: { roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.2 }, matte: { roughness: 0.5, clearcoat: 0, clearcoatRoughness: 1, envMapIntensity: 0.95, specularIntensity: 0.7 }, structure: { roughness: 0.68, clearcoat: 0, clearcoatRoughness: 1, envMapIntensity: 0.8, specularIntensity: 0.6 } }[finish];
-  const stone = new THREE.MeshPhysicalMaterial({ map: stoneTex, color: stoneTex ? 0xffffff : 0xe6e1d8, ...FIN, ...(finish === 'structure' && stoneTex ? { bumpMap: stoneTex, bumpScale: 2.2 } : {}) });
+  const FIN = { polished: { roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.2 }, matte: { roughness: 0.5, clearcoat: 0, clearcoatRoughness: 1, envMapIntensity: 0.95, specularIntensity: 0.7 }, structure: { roughness: 0.68, clearcoat: 0, clearcoatRoughness: 1, envMapIntensity: 0.8, specularIntensity: 0.6 },
+    lappato: { roughness: 0.3, clearcoat: 0.35, clearcoatRoughness: 0.25, envMapIntensity: 1.05 }, brushed: { roughness: 0.58, clearcoat: 0, clearcoatRoughness: 1, envMapIntensity: 0.85, specularIntensity: 0.65 }, silk: { roughness: 0.38, clearcoat: 0, clearcoatRoughness: 1, envMapIntensity: 1, specularIntensity: 0.8 } }[finish];
+  const stone = new THREE.MeshPhysicalMaterial({ map: stoneTex, color: stoneTex ? 0xffffff : 0xe6e1d8, ...FIN, ...((finish === 'structure' || finish === 'brushed') && stoneTex ? { bumpMap: stoneTex, bumpScale: finish === 'brushed' ? 1 : 2.2 } : {}) });
   // חזיתות מבריקות (לכה): השתקפות חדה עם שכבת ברק; אחרת מט
   const gloss = project.cabinetGloss ? { roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.1 } : { roughness: 0.5, clearcoat: 0.18, clearcoatRoughness: 0.42, envMapIntensity: 0.9 }; // מט: לכה סאטן, עם ברק רך
   const cab = new THREE.MeshPhysicalMaterial({ color: project.cabinetColor, ...gloss });
@@ -103,8 +104,8 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   const add = (m: THREE.Object3D, shadow = true) => { m.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = shadow; o.receiveShadow = true; } }); group.add(m); return m; };
   const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w * S, h * S, d * S), mat); m.position.set(x * S, y * S, z * S); return add(m); };
   /** UV לפי המיקום האמיתי של החלק על הלוח — כך הגיד בהדמיה הוא הגיד שייחתך. */
-  // night-corner: רגל בגרונג 45° שהפינה בסופה — המשולש שבפינה נחתך מההמשך של אותו שיבוץ (מעבר לאורך החלק)
-  const tailEx = new Map(flat.map((p) => [p.id, p.corner === 'miter' && !miterLead(project, p) ? pieceWid(p) : 0]));
+  // night-corner: חלק בחיבור 45° שהפינה בסופו — המשולש שבפינה נחתך מההמשך של אותו שיבוץ (מעבר לאורך החלק)
+  const tailEx = new Map(flat.map((p) => [p.id, miterExt(project, p).tail]));
   const uvAt = (p: Piece, pls: Placement[], lx: number, ly: number): [number, number] => {
     if (!pls.length) return [lx / project.slabW, 1 - ly / project.slabH];
     const pl = pls.find((q) => { const s = segLocal(p, q); return lx >= s.x - 0.5 && lx <= s.x + s.w + 0.5 && ly >= s.y - 0.5 && ly <= s.y + s.h + 0.5; }) || pls[0], s0 = segLocal(p, pl), ex = tailEx.get(p.id) || 0;
@@ -148,11 +149,8 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
         // הקנט ממשיך עד הפינה ונפגש עם המפל בגרונג 45° (גם בפינה האנכית)
         const e = hostEdge(p, sd), full = { ...e, fall0: falls.includes(e.dx ? 'left' : 'back'), fall1: falls.includes(e.dx ? 'right' : 'front') };
         // night-corner: בפינת L הקנט של המשטח לא ממשיך מתחת לרגל — הוא נעצר בפינה הפנימית
-        const legs = corners(project).filter((c) => c.a.id === p.id && e.dx && (Math.abs(e.y - c.b.y) < 3 || Math.abs(e.y - c.b.y - c.b.h) < 3)).map((c) => [c.b.x - e.x, c.b.x + c.b.w - e.x] as [number, number]);
-        if (!legs.length) return [full];
-        let parts: [number, number][] = [[0, e.len]];
-        for (const [a, b] of legs) parts = parts.flatMap(([u, v]) => [[u, Math.min(v, a)], [Math.max(u, b), v]] as [number, number][]).filter(([u, v]) => v - u > 1);
-        return parts.map(([u, v]) => ({ ...full, x: e.x + u, len: v - u, fall0: full.fall0 && u < 1, fall1: full.fall1 && v > e.len - 1 }));
+        const parts = openSpans(project, p, sd); if (parts.length === 1 && parts[0][0] < 1 && parts[0][1] > e.len - 1) return [full];
+        return parts.map(([u, v]) => ({ ...full, x: e.x + e.dx * u, y: e.y + e.dy * u, len: v - u, fall0: full.fall0 && u < 1, fall1: full.fall1 && v > e.len - 1 }));
       });
       const o = p.outline; return o.flatMap((a, i) => {
         const b = o[(i + 1) % o.length], len = Math.hypot(b.x - a.x, b.y - a.y), dx = (b.x - a.x) / len, dy = (b.y - a.y) / len, nx = dy, ny = -dx;

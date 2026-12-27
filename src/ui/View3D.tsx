@@ -102,7 +102,7 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
 
   useEffect(() => {
     let live = true;
-    const t = setTimeout(() => { loadTex(stone.url).catch(() => null).then((tex) => { if (live && api.current) api.current.rebuild(buildKitchen(project, nest, tex, stoneFinish(project, own.en)), project.light || 'day', project.kelvin || 4000); }); }, 60);
+    const t = setTimeout(() => { loadTex(stone.url).catch(() => null).then((tex) => { if (live && api.current) api.current.rebuild(buildKitchen(project, nest, tex, stoneFinish(project, own)), project.light || 'day', project.kelvin || 4000); }); }, 60);
     return () => { live = false; clearTimeout(t); };
   }, [project, nest, stone.url, own.en]);
 

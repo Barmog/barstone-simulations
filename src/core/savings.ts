@@ -1,5 +1,5 @@
 // חיסכון בלוחות: מנסים שינויים קטנים בהזמנה, ומציעים רק את אלה שבאמת מורידים לוח שלם (נבדק בנסטינג אמיתי).
-import { Project, fitKids, isVertical, pieceWid, longIsX } from './model';
+import { Project, corners, setCorner, fitKids, isVertical, pieceWid, longIsX } from './model';
 import { NestResult, nest } from './nesting';
 
 export interface Saving { id: string; pieceId?: string; title: string; detail: string; label: string; apply: (p: Project) => Project; slabs: number }
@@ -33,8 +33,8 @@ export function slabSavings(p: Project, cur: NestResult, max = 3): Saving[] {
     if (s) { push({ id: `save-wid-${q.id}`, pieceId: q.id, title: `"${q.name}" צר ב-${cm(d)} ס"מ חוסך לוח`, why: `עומק ${cm(wid - d)} במקום ${cm(wid)} ס"מ.`, label: `הצר ל-${cm(wid - d)} ס"מ`, apply: f }, s); break; }
   }
 
-  // 4. פינת גרונג → חיבור ישר (הגרונג מאריך את החלק בעומק המשטח)
-  for (const q of p.pieces.filter((x) => x.corner === 'miter')) { const f = setPiece(q.id, (x) => ({ ...x, corner: 'butt' as const })), s = better(f(p)); if (s) push({ id: `save-corner-${q.id}`, pieceId: q.id, title: `חיבור פינה ישר ב"${q.name}" חוסך לוח`, why: 'בגרונג 45° החלק ארוך יותר.', label: 'החלף לחיבור ישר', apply: f }, s); }
+  // 4. פינה ב־45 מעלות → חיבור ישר (45 מאריך את החלק בעומק המשטח)
+  for (const c of corners(p).filter((x) => x.miter)) { const f = (pr: Project) => setCorner(pr, 'butt', c.leg.id), s = better(f(p)); if (s) push({ id: `save-corner-${c.leg.id}`, pieceId: c.leg.id, title: `חיבור פינה ישר ב"${c.leg.name}" חוסך לוח`, why: 'בחיבור ב־45 מעלות החלק ארוך יותר.', label: 'החלף לחיבור ישר', apply: f }, s); }
 
   // 5. בוק־מאץ' דורש זוגות לוחות
   if (p.bookmatch === 'yes') { const f = (pr: Project) => ({ ...pr, manual: undefined, bookmatch: 'no' as const }), s = better(f(p)); if (s) push({ id: 'save-book', title: "בלי בוק־מאץ' חוסכים לוח", why: "בוק־מאץ' מחייב זוגות לוחות.", label: "בטל בוק־מאץ'", apply: f }, s); }
