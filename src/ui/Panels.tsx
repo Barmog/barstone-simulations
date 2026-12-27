@@ -4,7 +4,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { CABINETS, FAUCETS, FINISHES, FLOORS, GLASS, Swatch, WALLS, faucetById } from '../core/catalog';
 import { factorHe, runningMeters } from '../core/pricing';
 import { exportNestDxf } from '../core/dxf';
-import { apronOf, apronText, bowlWidths, BOWL_DIV, SLAB, corners, newWindow, Attach, attachPiece, rotatePiece, reshape, fitKids, CORNER_HE, Corner, CUT_HE, Cutout, CutoutKind, KIND_HE, Piece, Project, SEAT_DEPTH, SIDE_HE, Side, UPPER_HE, UpperStyle, bounds, chairCount, cornerExt, setSplash, isVertical, letter, piece as mkPiece, pieceLen, sinkNet, uid, upperBottom } from '../core/model';
+import { apronOf, apronText, bowlWidths, BOWL_DIV, SLAB, corners, cornerOf, setCorner, newWindow, Attach, attachPiece, rotatePiece, reshape, fitKids, CORNER_HE, Corner, CUT_HE, Cutout, CutoutKind, KIND_HE, Piece, Project, SEAT_DEPTH, SIDE_HE, Side, UPPER_HE, UpperStyle, bounds, chairCount, cornerExt, setSplash, isVertical, letter, piece as mkPiece, pieceLen, sinkNet, uid, upperBottom } from '../core/model';
 import { upgrades } from '../core/upgrades';
 import { NestResult, nest as nestOf } from '../core/nesting';
 import { approvalHash } from '../core/approval';
@@ -165,7 +165,7 @@ export function LeftPanel() {
       {stone.stock === 'no' && <div className="note err">הדגם הזה מסומן "אין במלאי". כדאי להציע ללקוח דגם דומה.</div>}
       {!stone.hasImage && <div className="note">לדגם הזה אין עדיין תמונת לוח, ולכן ההדמיה מציגה אבן כללית.</div>}
       <span className="cap">גימור</span>
-      <div className="seg">{finishesFor(stone.en).map((f) => <button key={f} className={stoneFinish(project, stone.en) === f ? 'on' : ''} onClick={() => set({ finish: f })}>{FINISH_HE[f]}</button>)}</div>
+      <div className="seg">{finishesFor(stone).map((f) => <button key={f} className={stoneFinish(project, stone) === f ? 'on' : ''} onClick={() => set({ finish: f })}>{FINISH_HE[f]}</button>)}</div>
       <button className="btn sm" onClick={() => setCmp(true)}><Icon.grid />השוואת דגמים זה לצד זה</button>
 
     </section>
@@ -265,8 +265,8 @@ export function LeftPanel() {
         <button className="chip" onClick={() => set({ pieces: project.pieces.map((q) => ({ ...q, grainLock: false })) })}>שחרר גיד (חיסכון)</button>
       </div>
       {corners(project).length > 0 && <div className="chips">
-        <button className="chip" onClick={() => { const legs = new Set(corners(project).map((c) => c.b.id)); set({ pieces: project.pieces.map((q) => (legs.has(q.id) ? { ...q, corner: 'miter' as const } : q)) }); }}>כל הפינות בגרונג 45°</button>
-        <button className="chip" onClick={() => { const legs = new Set(corners(project).map((c) => c.b.id)); set({ pieces: project.pieces.map((q) => (legs.has(q.id) ? { ...q, corner: 'butt' as const } : q)) }); }}>כל הפינות בחיבור ישר</button>
+        <button className="chip" onClick={() => set({ pieces: setCorner(project, 'miter').pieces })}>כל הפינות ב־45 מעלות</button>
+        <button className="chip" onClick={() => set({ pieces: setCorner(project, 'butt').pieces })}>כל הפינות בחיבור ישר</button>
       </div>}
       {corners(project).length > 0 && <CornerNote project={project} nest={nest} edit onApply={(fn) => apply(fn)} />}
       <button className="btn sm" onClick={dxf}><Icon.download />ייצוא תוכנית החיתוך ל-DXF</button>
@@ -387,7 +387,7 @@ function Inspector() {
         })()}
         {!vert && p.kind === 'counter' && <>
           <div className="field"><span>אם צריך חיבור (חלק מעל אורך הלוח)</span><div className="chips">{([['auto', 'אוטומטי'], ['sink', 'במרכז הכיור'], ['cooktop', 'במרכז הכיריים']] as const).map(([k, v]) => <button key={k} className={`chip ${(p.joint || 'auto') === k ? 'on' : ''}`} onClick={() => up({ joint: k })}>{v}</button>)}</div></div>
-          <div className="field"><span>חיבור פינה עם המשטח הסמוך</span><div className="chips">{([['butt', 'ישר'], ['miter', 'גרונג 45°']] as const).map(([k, v]) => <button key={k} className={`chip ${(p.corner || 'butt') === k ? 'on' : ''}`} onClick={() => up({ corner: k })}>{v}</button>)}</div></div>
+          {cornerOf(project, p.id) && <div className="field"><span>חיבור פינה עם המשטח הסמוך</span><div className="chips">{([['butt', 'ישר'], ['miter', '45 מעלות']] as const).map(([k, v]) => <button key={k} className={`chip ${cornerOf(project, p.id) === k ? 'on' : ''}`} onClick={() => useStore.getState().apply((pr) => setCorner(pr, k, p.id))}>{v}</button>)}</div></div>}
         </>}
         {!vert && <div className="field"><span>כיור / כיריים בחלק הזה{project.cutouts.filter((c) => c.pieceId === p.id && c.kind !== 'faucet').length ? ` · יש ${project.cutouts.filter((c) => c.pieceId === p.id && c.kind !== 'faucet').map((c) => c.name || CUT_HE[c.kind]).join(', ')}` : ''}</span><div className="chips"><button className="chip" onClick={() => addCutout('sink')}>+ כיור</button><button className="chip" onClick={() => addCutout('sink', true)}>+ כיור בנוי</button><button className="chip" onClick={() => addCutout('cooktop')}>+ כיריים</button><button className="chip" onClick={() => addCutout('faucet')}>+ ברז</button></div></div>}
         {!vert && <div className="field"><span>ישיבה (בליטה לכיסאות){Math.min(p.w, p.h) > 800 && !p.seat ? ' · מומלץ מעל 80 ס"מ' : ''}</span><div className="chips"><button className={`chip ${!p.seat ? 'on' : ''}`} onClick={() => up({ seat: undefined, chairs: undefined })}>בלי</button>{SIDES.filter((s) => s !== p.wall).map((s) => <button key={s} className={`chip ${p.seat === s ? 'on' : ''}`} onClick={() => up({ seat: s, chairs: undefined })}>{SIDE_HE[s]}</button>)}</div></div>}
@@ -508,7 +508,7 @@ export function RightPanel({ onClose }: { onClose?: () => void }) {
 /** בסיכום: תקריב של כל חיבור (בתוך משטח, פינה, מפל) — לוחצים על תמונה להגדלה. */
 function SummaryJoints({ project }: { project: Project }) {
   const nest = useStore((s) => s.nest), stone = useStone(), [open, setOpen] = useState<number | null>(null);
-  const { shots, busy } = useJointShots(project, nest, stone.url, stoneFinish(project, stone.en), 1500, 1000);
+  const { shots, busy } = useJointShots(project, nest, stone.url, stoneFinish(project, stone), 1500, 1000);
   const rows = jointRows(project, nest).filter((r) => r.focus);
   if (!rows.length) return null;
   const r = open !== null ? rows[open] : null;

@@ -7,7 +7,7 @@ import { fireberry } from '../data/fireberry';
 import { odoo } from '../data/odoo';
 import { approvalHash } from '../core/approval';
 import { ApprovePanel, CutList, JointShots, JointTable, SlabTable, Stamp, jointRows, useJointShots } from './Production';
-import { apronOf, apronText, CUT_HE, Project, SIDE_HE, UPPER_HE, chairCount, corners, isVertical, letter } from '../core/model';
+import { apronOf, apronText, CUT_HE, Project, SIDE_HE, UPPER_HE, chairCount, cornerOf, corners, isVertical, letter } from '../core/model';
 import { FINISHES, faucetById } from '../core/catalog';
 import { go, useStore } from '../store';
 import { Icon } from './icons';
@@ -35,7 +35,7 @@ export function Doc({ id }: { id: string }) {
   const project = useStore((s) => s.project), nest = useStore((s) => s.nest), stone = useStone(), setToast = useStore((s) => s.setToast);
   const [shots, setShots] = useState<Partial<Record<ViewName, string>>>({}), [slabs, setSlabs] = useState<string[]>([]);
   const issues = useStore((s) => s.issues);
-  const { shots: jshots } = useJointShots(project, nest, stone.url, project ? stoneFinish(project, stone.en) : 'polished');
+  const { shots: jshots } = useJointShots(project, nest, stone.url, project ? stoneFinish(project, stone) : 'polished');
   const [mode, setMode] = useState<'customer' | 'prod'>(() => (/[?&]prod\b/.test(location.hash) ? 'prod' : 'customer')), [me, setMe] = useState(() => { try { return localStorage.getItem('bs.approver') || ''; } catch { return ''; } });
   useEffect(() => { if (!me) sb?.auth.getUser().then(({ data }) => setMe((m) => m || data.user?.email?.split('@')[0] || '')); }, []);
   const [internal, setInternal] = useState(false), [busy, setBusy] = useState<'' | 'pdf' | 'fb' | 'odoo' | 'approve'>('');
@@ -45,7 +45,7 @@ export function Doc({ id }: { id: string }) {
     if (!project) return; let live = true;
     const t = setTimeout(async () => {
       const views: ViewName[] = ['hero', 'left', 'front', 'right', 'top', ...(project.cutouts.some((c) => c.kind === 'sink') ? ['sink' as const] : [])];
-      const s = await renderViews(project, nest, stone.url, views, 2200, 1400, stoneFinish(project, stone.en)); if (live) setShots(s);
+      const s = await renderViews(project, nest, stone.url, views, 2200, 1400, stoneFinish(project, stone)); if (live) setShots(s);
       if (nest) { const im = await slabImages(project, nest, stone.url); if (live) setSlabs(im); }
     }, 250);
     return () => { live = false; clearTimeout(t); };
@@ -81,7 +81,7 @@ export function Doc({ id }: { id: string }) {
   const prod = mode === 'prod', approved = !!order.approval && order.approval.hash === approvalHash(project);
   const fileName = `${order.title}${order.order_no ? ` ${order.order_no}` : ''} - ${prod ? 'טופס ייצור ' : ''}Barstone.pdf`;
 
-  const material = `${stone.name ? stoneLabel(stone) : '—'} · ${FINISH_HE[stoneFinish(project, stone.en)]} · ${project.thickness} מ"מ`;
+  const material = `${stone.name ? stoneLabel(stone) : '—'} · ${FINISH_HE[stoneFinish(project, stone)]} · ${project.thickness} מ"מ`;
   const block = (
     <div className="tb">
       <div><h4>פרטי לקוח</h4><p><b>שם:</b> {customer?.name || '—'}</p><p><b>טלפון:</b> <span dir="ltr">{customer?.phone || '—'}</span></p><p><b>כתובת:</b> {customer?.address || '—'}</p></div>
@@ -190,7 +190,7 @@ export function Doc({ id }: { id: string }) {
               <span className="eyebrow">הדמיית משטח אבן</span>
               <h1>{order.title}</h1>
               <p className="sub">{[customer?.name, customer?.address].filter(Boolean).join(' · ')}</p>
-              <div className="stone-card"><i style={{ backgroundImage: `url("${stone.thumb || stone.url}")` }} /><div><b>{stone.name || '—'}</b><small>{[stone.en, stone.series].filter(Boolean).join(' · ')}</small><small>{FINISH_HE[stoneFinish(project, stone.en)]} · {project.thickness} מ"מ · {project.apronH ? `קנט ${project.apronH} מ"מ` : 'קנט ישר'}</small></div></div>
+              <div className="stone-card"><i style={{ backgroundImage: `url("${stone.thumb || stone.url}")` }} /><div><b>{stone.name || '—'}</b><small>{[stone.en, stone.series].filter(Boolean).join(' · ')}</small><small>{FINISH_HE[stoneFinish(project, stone)]} · {project.thickness} מ"מ · {project.apronH ? `קנט ${project.apronH} מ"מ` : 'קנט ישר'}</small></div></div>
               <dl className="kv">
                 <div><dt>חלקים</dt><dd>{project.pieces.length}</dd></div><div><dt>לוחות</dt><dd>{nest?.metrics.slabs ?? 0}</dd></div>
                 <div><dt>חיבורים</dt><dd>{jointRows(project, nest).length}</dd></div><div><dt>בוק־מאץ׳</dt><dd>{project.bookmatch === 'yes' ? 'כן' : project.bookmatch === 'no' ? 'לא' : '—'}</dd></div>
@@ -222,7 +222,7 @@ export function Doc({ id }: { id: string }) {
               <tr key={p.id}><td><b className="mono">{letter(i)}</b></td><td>{p.name}</td><td className="mono">{Math.round(p.w)}×{Math.round(p.h)}</td><td>{stone.name} · {project.thickness}</td>
                 <td>{ap ? `גרונג ${ap} · ${p.aprons.map((s) => SIDE_HE[s]).join(', ')}` : 'ישר'}</td><td className="prof" dangerouslySetInnerHTML={{ __html: edgeProfileSvg(project.thickness, ap) }} />
                 <td>{cuts.map((c) => `${c.name || CUT_HE[c.kind]} ${c.round ? `Ø${Math.round(c.w)}` : `\u200E${Math.round(c.w)}×${Math.round(c.h)}\u200E`}`).join(' · ') || '—'}</td>
-                <td>{[p.corner === 'miter' ? 'פינה 45°' : '', p.seat ? `ישיבה ${SIDE_HE[p.seat]} · ${chairCount(p)} כיסאות` : '', p.grainLock ? '' : 'גיד חופשי', (nest?.joints || []).filter((j) => j.pieceId === p.id).map((j) => `חיבור ב-${Math.round(j.at)}`).join(', ')].filter(Boolean).join(' · ') || '—'}</td></tr>); })}
+                <td>{[cornerOf(project, p.id) === 'miter' ? 'פינה ב־45 מעלות' : '', p.seat ? `ישיבה ${SIDE_HE[p.seat]} · ${chairCount(p)} כיסאות` : '', p.grainLock ? '' : 'גיד חופשי', (nest?.joints || []).filter((j) => j.pieceId === p.id).map((j) => `חיבור ב-${Math.round(j.at)}`).join(', ')].filter(Boolean).join(' · ') || '—'}</td></tr>); })}
           </tbody></table>
           <div className="three">
             <div>
@@ -240,7 +240,7 @@ export function Doc({ id }: { id: string }) {
                 <div><dt>מערכת מים</dt><dd>{project.water ? 'מחמם, מקרר ומסנן תלת־שלבי · ברז ייעודי' : '—'}</dd></div>
                 <div><dt>ארונות עליונים</dt><dd>{project.uppers ? `${UPPER_HE[project.upperStyle || 'doors']} · גובה ${cm(project.upperH || 700)} ס"מ${project.underLight !== false ? ' · תאורה מתחת' : ''}` : '—'}</dd></div>
                 <div><dt>צוקל</dt><dd>{project.plinthStone ? 'מאבן' : 'רגיל'}</dd></div>
-                <div><dt>חיבורי פינה</dt><dd>{corners(project).map((c) => `${c.b.name}: ${c.miter ? 'גרונג 45°' : 'ישר'}`).join(' · ') || '—'}</dd></div>
+                <div><dt>חיבורי פינה</dt><dd>{corners(project).map((c) => `${c.a.name} / ${c.b.name}: ${c.miter ? '45 מעלות' : 'ישר'}`).join(' · ') || '—'}</dd></div>
               </dl>
             </div>
             <div>

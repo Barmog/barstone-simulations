@@ -24,7 +24,7 @@ const Draft = z.object({
     wall: Side.nullable(), host: z.string().nullable(), side: Side.nullable(),
     aprons: z.array(Side), grainLock: z.boolean(),
     joint: z.enum(["auto", "sink", "cooktop"]).describe("היכן החיבור אם החלק ארוך מהלוח"),
-    corner: z.enum(["butt", "miter"]).describe("חיבור פינה עם המשטח הסמוך: ישר או גרונג 45"),
+    corner: z.enum(["butt", "miter"]).describe("חיבור פינה עם המשטח הסמוך: ישר או חיבור ב־45 מעלות"),
     seat: Side.nullable().describe("צד הישיבה (בליטה של 30 ס\"מ לכיסאות) או null"), chairs: z.number().nullable().describe("מספר כיסאות, 60 ס\"מ לכיסא"),
   })),
   cutouts: z.array(z.object({
@@ -62,7 +62,7 @@ const SYSTEM = `אתה מומחה לתכנון וייצור משטחי אבן ו
   - grainLock: true = כיוון הגיד נעול (ברירת מחדל).
 - cutouts: פתחים. piece = ref של החלק. x,y = הפינה של הפתח בקואורדינטות מקומיות של החלק (מהפינה השמאלית-עליונה שלו), w לאורך x ו-h לאורך y. חור ברז: round=true, קוטר 35, מאחורי הכיור (y קטן).
 - joint בכל משטח: היכן יעבור החיבור אם המשטח ארוך מהלוח (מעל 320 ס"מ): auto, sink (במרכז הכיור) או cooktop (במרכז הכיריים). כשחייבים חיבור, בדרך כלל מעדיפים במרכז הכיור או הכיריים — שם הוא הכי קצר.
-- corner ברגל של L/U: butt = חיבור פינה ישר, miter = גרונג 45°.
+- corner ברגל של L/U: butt = חיבור פינה ישר, miter = חיבור פינה ב־45 מעלות (לא "גרונג").
 - כיור: built = בנוי מאבן (נכנס לנסטינג) או קנוי; cabinet = רוחב ארון הכיור (600/700/800/900); bowls = single / even (כפול חצי-חצי) / ls (כפול גדול+קטן). נטו משוער: כיור קנוי ≈ רוחב הארון פחות 100 מ"מ; בנוי ≈ רוחב הארון פחות 36 פחות פעמיים עובי האבן.
 - settings: סביבת ההדמיה. uppers/cabinets = ארונות עליונים/תחתונים; cabinetColor, wallColor בפורמט #rrggbb; floor = אחד מהמזהים (oak אלון טבעי, oak-light אלון מולבן, oak-grey אלון אפור, oak-smoked אלון מעושן, walnut אגוז, wenge ונגה, ash-narrow פרקט צר בהיר, concrete בטון מוחלק, micro-light מיקרוטופינג בהיר, porcelain-white/beige/grey פורצלן, slate צפחה שחורה, terrazzo טרצו, checker שחמט); light = day/evening; kelvin = 3000 חם / 4000 ניטרלי / 6000 קר; bookmatch = האם הדגם בוק־מאץ'; disposal = טוחן אשפה; water = מערכת מים; xray = להציג את פנים הארון.
 - חיפוי קיר: 60 ס"מ = h 600; עד הארונות העליונים = המרווח שמעל המשטח (ראו ארונות עליונים; 600 בברירת המחדל); עד התקרה = 1580 (מוגבל לרוחב הלוח). "בלי חיפוי" = למחוק את חלקי ה-splash.

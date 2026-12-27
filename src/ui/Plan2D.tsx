@@ -1,6 +1,6 @@
 // עורך התוכנית: מבט על חי. גרירת חלקים ופתחים, ידיות לשינוי מידות, מידות שנערכות ישירות על השרטוט.
 import { PointerEvent as RPE, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { apronOf, bowlSplit, CUT_HE, Cutout, Piece, Project, Side, bounds, corners, reshape, hostEdge, isVertical, letter, longIsX, miterLead, miterShape, pieceLen, pieceWid } from '../core/model';
+import { apronOf, bowlSplit, CUT_HE, Cutout, Piece, Project, Side, bounds, corners, reshape, hostEdge, isVertical, letter, longIsX, miterExt, miterShape, openSpans, pieceLen, pieceWid } from '../core/model';
 import { isBody, segLocal, slabToLocalMatrix } from '../core/nesting';
 import { useStore } from '../store';
 import { Icon } from './icons';
@@ -175,7 +175,7 @@ export function Plan2D() {
   const openEdit = (d: Dim, e: React.MouseEvent) => { if (!d.set) return; e.stopPropagation(); const r = wrap.current!.getBoundingClientRect(); setEdit({ px: e.clientX - r.left, py: e.clientY - r.top, text: cm(d.value), set: d.set }); };
 
   const fs = 12.5 * k, placements = (id: string) => (nest?.slabs.flatMap((s) => s.placements) || []).filter((pl) => pl.pieceId === id && isBody(pl));
-  const sideLine = (p: Piece, s: Side, inset: number) => { const e = hostEdge(p, s); return { x1: e.x - e.nx * inset, y1: e.y - e.ny * inset, x2: e.x + e.dx * e.len - e.nx * inset, y2: e.y + e.dy * e.len - e.ny * inset }; };
+  const sideLine = (p: Piece, s: Side, inset: number, [u, v] = [0, hostEdge(p, s).len]) => { const e = hostEdge(p, s); return { x1: e.x + e.dx * u - e.nx * inset, y1: e.y + e.dy * u - e.ny * inset, x2: e.x + e.dx * v - e.nx * inset, y2: e.y + e.dy * v - e.ny * inset }; };
   const handle = (p: Piece, s: Side) => { const e = hostEdge(p, s); return { x: e.x + (e.dx * e.len) / 2, y: e.y + (e.dy * e.len) / 2, horiz: e.dx === 1 }; };
 
   return (
@@ -188,7 +188,7 @@ export function Plan2D() {
           <pattern id="dots" width="100" height="100" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r={1.1 * k} fill="rgba(27,26,24,.22)" /></pattern>
           <pattern id="wall" width={7 * k} height={7 * k} patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width={7 * k} height={7 * k} fill="#d8d0c3" /><line x1="0" y1="0" x2="0" y2={7 * k} stroke="#b9ae9c" strokeWidth={2 * k} /></pattern>
           {flat.map((p) => <clipPath key={p.id} id={`o-${p.id}`}><path d={pathOf(p)} /></clipPath>)}
-          {flat.flatMap((p) => placements(p.id).map((pl) => { const s0 = segLocal(p, pl), lx = longIsX(p), ex = p.corner === 'miter' && !miterLead(project, p) && (lx ? s0.x + s0.w : s0.y + s0.h) >= pieceLen(p) - 0.5 ? pieceWid(p) : 0, s = ex ? (lx ? { ...s0, w: s0.w + ex } : { ...s0, h: s0.h + ex }) : s0; return <clipPath key={`${p.id}-${pl.seg}`} id={`s-${p.id}-${pl.seg}`}><rect x={s.x} y={s.y} width={s.w} height={s.h} /></clipPath>; }))}
+          {flat.flatMap((p) => placements(p.id).map((pl) => { const s0 = segLocal(p, pl), lx = longIsX(p), ex = (lx ? s0.x + s0.w : s0.y + s0.h) >= pieceLen(p) - 0.5 ? miterExt(project, p).tail : 0, s = ex ? (lx ? { ...s0, w: s0.w + ex } : { ...s0, h: s0.h + ex }) : s0; return <clipPath key={`${p.id}-${pl.seg}`} id={`s-${p.id}-${pl.seg}`}><rect x={s.x} y={s.y} width={s.w} height={s.h} /></clipPath>; }))}
         </defs>
         <rect x={v.x} y={v.y} width={v.w} height={vh} fill="url(#dots)" />
 
@@ -227,11 +227,18 @@ export function Plan2D() {
         })}
 
         {/* חיבורי פינה */}
-        {corners(project).map((c) => <line key={`cr-${c.b.id}`} x1={c.x1} y1={c.y1} x2={c.x2} y2={c.y2} stroke="var(--cut)" strokeWidth={2.2 * k} strokeDasharray={`${7 * k} ${5 * k}`} pointerEvents="none" />)}
+        {corners(project).map((c) => <line key={`cr-${c.a.id}-${c.b.id}`} x1={c.x1} y1={c.y1} x2={c.x2} y2={c.y2} stroke="var(--cut)" strokeWidth={2.2 * k} strokeDasharray={`${7 * k} ${5 * k}`} pointerEvents="none" />)}
+
+        {/* תווית על חיבור ב־45 מעלות, כדי שלא יתבלבל עם גרונג של קנט */}
+        {corners(project).filter((c) => c.miter).map((c) => { const x = (c.x1 + c.x2) / 2, y = (c.y1 + c.y2) / 2; return (
+          <g key={`c45-${c.a.id}-${c.b.id}`} pointerEvents="none" style={{ direction: 'ltr' }}>
+            <rect x={x - 15 * k} y={y - 9 * k} width={30 * k} height={18 * k} rx={9 * k} fill="#fff" stroke="var(--cut)" strokeWidth={1.4 * k} />
+            <text x={x} y={y + 4 * k} fontSize={11 * k} fontWeight="600" fill="var(--ink)" textAnchor="middle" fontFamily="var(--mono)">45°</text>
+          </g>); })}
 
         {/* קנטים */}
         {flat.filter((p) => apronOf(project, p) > 0 && p.chamfers?.length && p.outline && p.aprons.length).map((p) => <path key={`${p.id}-edge`} d={`M${p.outline!.map((q) => `${p.x + q.x},${p.y + q.y}`).join('L')}Z`} fill="none" stroke="var(--edge)" strokeWidth={3 * k} strokeLinejoin="round" pointerEvents="none" />)}
-        {flat.filter((p) => apronOf(project, p) > 0 && !p.chamfers?.length).flatMap((p) => p.aprons.map((s) => { const l = sideLine(p, s, 2.2 * k); return <line key={`${p.id}-${s}`} {...l} stroke="var(--edge)" strokeWidth={3 * k} strokeLinecap="round" pointerEvents="none" />; }))}
+        {flat.filter((p) => apronOf(project, p) > 0 && !p.chamfers?.length).flatMap((p) => p.aprons.flatMap((s) => openSpans(project, p, s).map((sp, n) => { const l = sideLine(p, s, 2.2 * k, sp); return <line key={`${p.id}-${s}-${n}`} {...l} stroke="var(--edge)" strokeWidth={3 * k} strokeLinecap="round" pointerEvents="none" />; })))}
 
         {/* חיפוי: פרוס החוצה מהמשטח במידות האמיתיות, עם הגיד מהלוח והחלונות. מפל: פס לאורך הצלע */}
         {project.pieces.filter(isVertical).map((q) => {

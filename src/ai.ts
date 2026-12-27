@@ -1,7 +1,7 @@
 // לקוח ליכולות ה-AI. הקריאה למודל נעשית בפונקציית קצה ב-Supabase (המפתח נשמר שם בלבד, לא בדפדפן).
 import { shrinkImage } from './ui/util';
 import { CABINETS, FAUCETS, FINISHES, FLOORS, WALLS } from './core/catalog';
-import { Cutout, CutoutKind, Piece, PieceKind, Project, Side, UPPER_HE, UpperStyle, chairCount, chamferOutline, fromTemplate, piece as mkP, uid, upperBottom } from './core/model';
+import { Cutout, CutoutKind, Piece, PieceKind, Project, Side, UPPER_HE, UpperStyle, chairCount, chamferOutline, corners as cornersOf, setCorner, fromTemplate, piece as mkP, uid, upperBottom } from './core/model';
 import { sb } from './data/repo';
 
 /** ייצוג קומפקטי של המטבח שהמודל קורא וכותב. מזהים קצרים (A, B, …) במקום מזהים פנימיים. */
@@ -172,7 +172,7 @@ export function localAssist(p: Project, text: string): { project?: Project; repl
   if (/טוחן/.test(text)) return { project: { ...p, disposal: !/בלי|תוריד/.test(text) }, reply: 'עדכנתי טוחן אשפה. כדי לראות אותו: "הצג את פנים הארון".' };
   if (/מערכת מים|מים/.test(text) && /תוסיף|הוסף|רוצה|בלי|תוריד/.test(text)) return { project: { ...p, water: !/בלי|תוריד/.test(text) }, reply: 'עדכנתי מערכת מים בארון הכיור.' };
   if (/בוק/.test(text)) return { project: { ...p, bookmatch: /לא/.test(text) ? 'no' : 'yes' }, reply: /לא/.test(text) ? 'סימנתי שהדגם אינו בוק־מאץ׳.' : 'סימנתי שהדגם בוק־מאץ׳. הלוח השני מוצג במראה.' };
-  if (/45|גרונג/.test(text)) { const leg = flat.find((q) => q.h > q.w); if (leg) return { project: { ...p, pieces: p.pieces.map((q) => (q.id === leg.id ? { ...q, corner: 'miter' as const } : q)) }, reply: 'חיבור הפינה עכשיו בגרונג 45°.' }; }
+  if (/45/.test(text) && cornersOf(p).length) return { project: setCorner(p, 'miter'), reply: 'חיבור הפינה עכשיו ב־45 מעלות.' };
   if (/חיבור/.test(text) && /(כיור|כיריים)/.test(text)) { const kind = /כיור/.test(text) ? 'sink' as const : 'cooktop' as const, host = flat.find((q) => p.cutouts.some((c) => c.pieceId === q.id && c.kind === kind)); if (host) return { project: { ...p, pieces: p.pieces.map((q) => (q.id === host.id ? { ...q, joint: kind } : q)) }, reply: `אם יהיה חיבור ב"${host.name}", הוא יעבור במרכז ה${kind === 'sink' ? 'כיור' : 'כיריים'}.` }; }
   const fl = FLOORS.find((f) => text.includes(f.name)); if (fl) return { project: { ...p, floor: fl.id }, reply: `הריצוף עכשיו ${fl.name}.` };
   const cb = CABINETS.find((c) => text.includes(c.name)); if (cb && /ארונ|חזית/.test(text)) return { project: { ...p, cabinetColor: cb.hex }, reply: `צבע הארונות עכשיו ${cb.name}.` };

@@ -1,6 +1,6 @@
 // נסטינג: שיבוץ חלקי המטבח על לוחות (ברירת מחדל 3200×1600 מ"מ). ללא תלות בדפדפן.
 // כל חלק נחתך יחד עם פסי הקנט הארוכים שלו כ"בלוק" אחד, כדי שהגיד ימשיך מהמשטח אל הקנט.
-import { Cutout, PLINTH_H, Piece, Project, Side, corners, fallReturns, isVertical, longIsX, miterLead, pieceLen, pieceWid } from './model';
+import { Cutout, PLINTH_H, Piece, Project, Side, corners, fallReturns, isVertical, longIsX, miterExt, pieceLen, pieceWid } from './model';
 
 /** מיפוי אפיני מנקודה מקומית בחלק לנקודה על הלוח: x = a·lx + b·ly + e, y = c·lx + d·ly + f. */
 export type Affine = [a: number, b: number, c: number, d: number, e: number, f: number];
@@ -39,7 +39,7 @@ export interface Placement {
 /** איך הגיד ממשיך בפינה: fold = בוק־מאץ' — הרגל מהלוח המראה, והגיד נפתח כמו ספר על קו החיבור; direct = הרגל צמודה למשטח באותו לוח. */
 export type CornerMode = 'fold' | 'direct';
 /** מצב הגיד בכל פינה: on = ממשיך; costs = אפשרי אבל מוסיף לוחות (extra); impossible = לא נכנס בלוח; manual = סידור ידני; off = כבוי. */
-export interface CornerVein { a: string; b: string; miter: boolean; status: 'on' | 'costs' | 'impossible' | 'manual' | 'off'; mode?: CornerMode; extra?: number }
+export interface CornerVein { a: string; b: string; /** הרגל (החלק הניצב) בפינה. */ leg: string; miter: boolean; status: 'on' | 'costs' | 'impossible' | 'manual' | 'off'; mode?: CornerMode; extra?: number }
 /** האם השיבוץ הוא גוף החלק עצמו (ולא קנט או חלק נלווה). */
 export const isBody = (pl: Placement) => !pl.stripOf && !pl.extra;
 export interface Joint { pieceId: string; at: number }
@@ -98,10 +98,10 @@ function toBlocks(project: Project, o: Opts): Block[] {
   // חיפוי קיר נחתך צמוד לצלע הקיר של המשטח שמתחתיו, כדי שהגיד ימשיך מהמשטח אל החיפוי
   const byId = new Map(project.pieces.map((q) => [q.id, q])), attached = new Map<string, Piece>();
   /** נקודות החיתוך של חלק (חיבורים): ידניים אם כל מקטע נכנס בלוח, אחרת אוטומטי. extra = הארכת החיפוי בפינה (לפני/אחרי). */
-  // גרונג 45° בפינה: הרגל ארוכה יותר בעומק המשטח. כשהפינה בתחילת הרגל, ההארכה לפני 0 (מקטע ראשון מתחיל ב-pre−), אחרת אחרי הסוף
-  const preOf = new Map(project.pieces.map((q) => [q.id, isVertical(q) ? 0 : miterLead(project, q)]));
+  // חיבור 45° בפינה: החלק שממשיך לתוך הפינה ארוך יותר. הארכה בתחילת החלק היא לפני 0 (המקטע הראשון מתחיל ב-pre−), אחרת אחרי הסוף
+  const mx = new Map(project.pieces.map((q) => [q.id, miterExt(project, q)])), preOf = new Map([...mx].map(([k, v]) => [k, v.lead])), extra = (q: Piece) => { const m = mx.get(q.id); return m ? m.lead + m.tail : 0; };
   const split = (p: Piece, lead = 0, tail = 0) => {
-    const wid = pieceWid(p), lx = longIsX(p), len = pieceLen(p) + (p.corner === 'miter' ? wid : 0), pre = preOf.get(p.id) || 0; // len = אורך החיתוך כולו
+    const wid = pieceWid(p), lx = longIsX(p), len = pieceLen(p) + extra(p), pre = preOf.get(p.id) || 0; // len = אורך החיתוך כולו
     const prefer = (p.joint === 'sink' || p.joint === 'cooktop' ? project.cutouts.filter((c) => c.pieceId === p.id && c.kind === p.joint).map((c) => (lx ? c.x + c.w / 2 : c.y + c.h / 2)) : []).map((v) => v + pre);
     const keep = keepZones(p, project.cutouts).map(([a, b]) => [a + pre, b + pre] as [number, number]);
     const custom = [...new Set((p.jointAt || []).map((v) => Math.round(v) + pre))].filter((v) => v > 20 && v < len - 20).sort((a, b) => a - b), cpts = [0, ...custom, len];
@@ -113,7 +113,7 @@ function toBlocks(project: Project, o: Opts): Block[] {
     const pts = raw.map((v, i) => (i === 0 ? 0 : i === raw.length - 1 ? len : Math.max(0, Math.min(len, v - lead))));
     return back(fits(pts) ? pts : splitPoints(len, maxL, keep, prefer));
   };
-  const ext = (q: Piece, h: Piece) => { const pre = preOf.get(h.id) || 0, len = pieceLen(h) + (h.corner === 'miter' ? pieceWid(h) : 0) - pre, o0 = q.off || 0; return { lead: Math.max(0, -o0 - pre), tail: Math.max(0, o0 + q.w - len) }; };
+  const ext = (q: Piece, h: Piece) => { const pre = preOf.get(h.id) || 0, len = pieceLen(h) + extra(h) - pre, o0 = q.off || 0; return { lead: Math.max(0, -o0 - pre), tail: Math.max(0, o0 + q.w - len) }; };
   const match = project.veinMatch !== false; // המשכיות גידים היא ברירת המחדל
   for (const q of project.pieces) {
     if (!match || q.kind !== 'splash' || !q.host || !q.side) continue;
@@ -132,12 +132,12 @@ function toBlocks(project: Project, o: Opts): Block[] {
   if (match) for (const h of project.pieces) {
     if (isVertical(h) || h.outline) continue;
     const lx = longIsX(h), ends: Side[] = lx ? ['left', 'right'] : ['back', 'front'], wid = pieceWid(h);
-    if (pieceLen(h) + (h.corner === 'miter' ? wid : 0) > maxL) continue; // משטח שמתחלק למקטעים: בלי הצמדה
-    let extra = 0; const got: { piece: Piece; side: Side; host: Piece }[] = [];
+    if (pieceLen(h) + extra(h) > maxL) continue; // משטח שמתחלק למקטעים: בלי הצמדה
+    let more = 0; const got: { piece: Piece; side: Side; host: Piece }[] = [];
     for (const w of project.pieces.filter((x) => x.kind === 'waterfall' && x.host === h.id && x.side && ends.includes(x.side))) {
       const fh = w.h; // גובה המפל על הלוח
-      if (Math.abs(w.w - wid) > 2 || (w.off || 0) > 1 || pieceLen(h) + extra + o.kerf + fh > maxL) continue;
-      extra += o.kerf + fh; got.push({ piece: w, side: w.side!, host: h });
+      if (Math.abs(w.w - wid) > 2 || (w.off || 0) > 1 || pieceLen(h) + extra(h) + more + o.kerf + fh > maxL) continue;
+      more += o.kerf + fh; got.push({ piece: w, side: w.side!, host: h });
     }
     if (got.length) { fallsOf.set(h.id, got); for (const g of got) glued.add(g.piece.id); }
   }
@@ -274,7 +274,7 @@ function turn180(pls: Placement[], r: Rect): Placement[] {
 }
 
 /** פינת L: המשטח (a) והרגל (b), קו החיבור בתוכנית, ואיך אפשר להמשיך בה את הגיד. */
-interface Pair { a: Block; b: Block; A: Piece; B: Piece; line: { x1: number; y1: number; x2: number; y2: number }; modes: CornerMode[] }
+interface Pair { miter: boolean; leg: string; a: Block; b: Block; A: Piece; B: Piece; line: { x1: number; y1: number; x2: number; y2: number }; modes: CornerMode[] }
 const at = (bl: Block, r: Rect & { rot: boolean }, slab: number, t: number, o: Opts) => { const pls = place(bl, r, slab, o); return t >= 2 ? turn180(pls, r) : pls; };
 const snap = (v: number) => (Math.abs(v - Math.round(v)) < 1e-6 ? Math.round(v) : v);
 
@@ -401,7 +401,7 @@ function cornerPairs(project: Project, blocks: Block[]): Pair[] {
   return corners(project).map((c) => {
     const a = own(c.a.id), b = own(c.b.id), ok = a.length === 1 && b.length === 1 && !c.a.outline && !c.b.outline;
     const modes: CornerMode[] = !ok ? [] : [...(project.bookmatch === 'yes' ? ['fold' as const] : []), ...(c.miter ? [] : ['direct' as const])];
-    return { a: a[0] || own(c.a.id)[0], b: b[0] || own(c.b.id)[0], A: c.a, B: c.b, line: c, modes };
+    return { miter: c.miter, leg: c.leg.id, a: a[0] || own(c.a.id)[0], b: b[0] || own(c.b.id)[0], A: c.a, B: c.b, line: c, modes };
   }).filter((cp) => cp.a && cp.b);
 }
 
@@ -435,9 +435,10 @@ export function nest(project: Project): NestResult {
   const accept = !!withC && withC.paired.size > 0 && withC.unplaced.length <= base.unplaced.length && (extra <= 0 || project.cornerVein === 'always');
   const res = accept ? withC! : base;
   const cornerInfo: CornerVein[] = all.map((cp) => {
-    const mode = withC?.paired.get(cp.b.key), miter = cp.B.corner === 'miter';
+    // משטח שממשיך לשתי פינות (U) מתיישר לפי אחת מהן: רק היא מסומנת כגיד רציף
+    const mate = withC?.slabs.flatMap((s) => s.placements).find((q) => q.key === cp.b.key)?.corner?.with, mode = mate === cp.a.key ? withC?.paired.get(cp.b.key) : undefined, miter = cp.miter;
     const status: CornerVein['status'] = off ? 'off' : isManual(cp) ? 'manual' : !mode ? 'impossible' : accept ? 'on' : 'costs';
-    return { a: cp.A.id, b: cp.B.id, miter, status, ...(mode && status !== 'impossible' ? { mode } : {}), ...(status === 'costs' || (status === 'on' && extra > 0) ? { extra: Math.max(0, extra) } : {}) };
+    return { a: cp.A.id, b: cp.B.id, leg: cp.leg, miter, status, ...(mode && status !== 'impossible' ? { mode } : {}), ...(status === 'costs' || (status === 'on' && extra > 0) ? { extra: Math.max(0, extra) } : {}) };
   });
   // שיבוצים ידניים שחופפים לחלק אחר או חורגים מהשוליים
   const overlaps = new Set<string>();
@@ -463,8 +464,13 @@ export function nest(project: Project): NestResult {
 
 /** מלבן המקטע בקואורדינטות המקומיות של החלק (בתוך w×h). */
 export function segLocal(p: Piece, pl: Placement): Rect {
-  const wid = pieceWid(p), len = Math.max(1, Math.min(pl.len, pieceLen(p) - pl.off)); // גרונג 45° מאריך את השיבוץ מעבר לחלק
+  const wid = pieceWid(p), len = Math.max(1, Math.min(pl.len, pieceLen(p) - pl.off)); // חיבור 45° מאריך את השיבוץ מעבר לחלק
   return longIsX(p) ? { x: pl.off, y: 0, w: len, h: wid } : { x: 0, y: pl.off, w: wid, h: len };
+}
+
+/** כמו segLocal, אבל כולל ההמשך לתוך הפינה בחיבור 45° (כל מה שנחתך בפועל). */
+export function segCut(p: Piece, pl: Placement): Rect {
+  const s = segLocal(p, pl); return longIsX(p) ? { ...s, w: Math.max(s.w, pl.len) } : { ...s, h: Math.max(s.h, pl.len) };
 }
 
 /** נקודה מקומית בחלק → נקודה על הלוח (למיפוי טקסטורה מדויק = רצף גידים אמיתי). */

@@ -1,8 +1,9 @@
 // גיד רציף בפינת L: הרגל נחתכת מהלוח כך שהגיד ממשיך מהמשטח הראשי אל הרגל — בפריסה האמיתית, לא רק בהדמיה.
 import { describe, expect, it } from 'vitest';
-import { Piece, Project, corners, fromTemplate, miterLead, piece } from '../src/core/model';
+import { Piece, Project, cornerOf, corners, fromTemplate, miterExt, miterShape, openSpans, piece, setCorner } from '../src/core/model';
 import { Placement, isBody, localToSlab, nest, segLocal } from '../src/core/nesting';
 import { check } from '../src/core/checks';
+import { exportNestDxf } from '../src/core/dxf';
 
 /** ההזמנה לדוגמה "מטבח L עם אי" (כמו בזרע של מצב ההדגמה). */
 function demo(): Project {
@@ -38,7 +39,7 @@ function valid(p: Project, r: ReturnType<typeof nest>) {
 describe('פינת L בגרונג 45°: המשולש בפינה שייך לרגל', () => {
   it('ברגל שיוצאת מתחת למשטח הראשי ההארכה בגרונג היא בתחילת הרגל (בפינה), לא בסופה', () => {
     const p = withCorner(fromTemplate('l'), 'miter', 'no'), leg = legOf(p);
-    expect(miterLead(p, leg)).toBe(leg.w);
+    expect(miterExt(p, leg)).toEqual({ lead: leg.w, tail: 0 });
     const pl = bodies(nest(p), leg.id)[0], s = segLocal(leg, pl);
     expect(pl.off).toBe(-leg.w); expect(s.y).toBe(-leg.w); expect(s.h).toBe(leg.h + leg.w);
     // כל הרגל, כולל המשולש בפינה, נמצאת בתוך המלבן שנחתך מהלוח
@@ -50,7 +51,7 @@ describe('פינת L בגרונג 45°: המשולש בפינה שייך לרג�
   });
   it('חיבור ישר לא משנה דבר', () => {
     const p = withCorner(fromTemplate('l'), 'butt', 'no'), leg = legOf(p);
-    expect(miterLead(p, leg)).toBe(0); expect(bodies(nest(p), leg.id)[0].off).toBe(0);
+    expect(miterExt(p, leg)).toEqual({ lead: 0, tail: 0 }); expect(bodies(nest(p), leg.id)[0].off).toBe(0);
   });
 });
 
@@ -131,5 +132,60 @@ describe('כשאין אפשרות או כשזה עולה לוח', () => {
     const p = withCorner(fromTemplate('l'), 'miter', 'yes'), key = bodies(nest(p), legOf(p).id)[0].key;
     const q = { ...p, manual: { [key]: { slab: 1, x: 10, y: 10 } } }, r = nest(q);
     expect(r.corners![0].status).toBe('manual'); valid(q, r);
+  });
+});
+
+/** L שבו הרגל יורדת לכל הגובה והמשטח הראשי נצמד לצד שלה (כמו בצילום של בר: A 270×62, B 62×180). */
+const sideL = (o: { mirror?: boolean; up?: boolean; on?: 'A' | 'B'; kind?: 'butt' | 'miter'; len?: number } = {}): Project => {
+  const p = fromTemplate('l'), L = 2400, W = 620, H = o.len || 1800; p.cutouts = []; p.veinMatch = true;
+  p.pieces = [
+    piece({ kind: 'counter', name: 'A', x: o.mirror ? W : 0, y: 0, w: L, h: W, wall: 'back', aprons: ['front'], ...(o.on === 'A' ? { corner: o.kind || 'miter' } : {}) }),
+    piece({ kind: 'counter', name: 'B', x: o.mirror ? 0 : L, y: o.up ? W - H : 0, w: W, h: H, wall: o.mirror ? 'left' : 'right', aprons: [o.mirror ? 'right' : 'left'], ...(o.on !== 'A' ? { corner: o.kind || 'miter' } : {}) }),
+  ];
+  return p;
+};
+const area = (q: { x: number; y: number }[]) => Math.abs(q.reduce((s, a, i) => { const b = q[(i + 1) % q.length]; return s + a.x * b.y - b.x * a.y; }, 0)) / 2;
+
+describe('חיבור ב־45 מעלות כשהרגל בגובה מלא והמשטח נצמד לצד שלה', () => {
+  for (const mirror of [false, true]) for (const up of [false, true]) for (const on of ['A', 'B'] as const) it(`${mirror ? 'שמאל' : 'ימין'} · ${up ? 'למעלה' : 'למטה'} · סומן על ${on}: אלכסון מהפינה הפנימית לחיצונית`, () => {
+    const p = sideL({ mirror, up, on }), [A, B] = p.pieces, cs = corners(p); expect(cs).toHaveLength(1); const c = cs[0];
+    expect(c.miter).toBe(true); expect(Math.abs(c.x2 - c.x1)).toBe(620); expect(Math.abs(c.y2 - c.y1)).toBe(620); // 45° בדיוק
+    expect([c.x1, c.y1]).toEqual([mirror ? 620 : 2400, up ? 0 : 620]); expect([c.x2, c.y2]).toEqual([mirror ? 0 : 3020, up ? 620 : 0]);
+    // שני החלקים יחד מכסים בדיוק את ה-L: בלי חור ובלי חפיפה
+    expect(area(miterShape(p, A)!) + area(miterShape(p, B)!)).toBeCloseTo(A.w * A.h + B.w * B.h, 3);
+    expect(area(miterShape(p, A)!)).toBeCloseTo(A.w * A.h + (620 * 620) / 2, 3);
+    expect(miterExt(p, A)).toEqual(mirror ? { lead: 620, tail: 0 } : { lead: 0, tail: 620 }); expect(miterExt(p, B)).toEqual({ lead: 0, tail: 0 });
+    const r = nest(p); valid(p, r);
+    const pl = bodies(r, A.id)[0]; expect(pl.len).toBe(3020);
+    for (const q of miterShape(p, A)!) { const s = localToSlab(A, pl, q.x, q.y); expect(s.x).toBeGreaterThanOrEqual(pl.body.x - 0.01); expect(s.x).toBeLessThanOrEqual(pl.body.x + pl.body.w + 0.01); expect(s.y).toBeGreaterThanOrEqual(pl.body.y - 0.01); expect(s.y).toBeLessThanOrEqual(pl.body.y + pl.body.h + 0.01); }
+    // בקובץ החיתוך יש קו אלכסוני בשני החלקים
+    expect(exportNestDxf(r.slabs, p).split('45 CORNER').length - 1).toBe(2);
+  });
+  it('כמו בצילום (A 270×62, B 62×180): הצלע החיצונית 332 ס"מ ארוכה מהלוח, ולכן נוסף חיבור ב-A והאלכסון נשאר', () => {
+    const p = sideL(); p.pieces[0].w = 2700; p.pieces[1].x = 2700; const r = nest(p); valid(p, r);
+    expect(corners(p)[0].miter).toBe(true); expect(r.joints).toHaveLength(1); expect(exportNestDxf(r.slabs, p).split('45 CORNER').length - 1).toBe(2);
+  });
+  it('בוק־מאץ׳: הגיד נפתח כמו ספר על קו ה-45°', () => {
+    const p = { ...sideL({ len: 1800 }), bookmatch: 'yes' as const }; p.pieces.forEach((q) => { q.aprons = []; }); p.pieces[0].w = 2300; p.pieces[1].x = 2300;
+    const r = nest(p), [A, B] = p.pieces, c = corners(p)[0]; valid(p, r); const n2 = nest({ ...p, cornerVein: 'always' });
+    expect(n2.corners![0].status).toBe('on'); const pa = bodies(n2, A.id)[0], pb = bodies(n2, B.id)[0]; expect(pa.slab).toBe(pb.slab ^ 1);
+    for (const t of [0, 0.3, 0.7, 1]) { const X = c.x1 + (c.x2 - c.x1) * t, Y = c.y1 + (c.y2 - c.y1) * t, a = img(p, A, pa, X - A.x, Y - A.y), b = img(p, B, pb, X - B.x, Y - B.y); expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1e-6); }
+  });
+  it('רגל שממשיכה לשני הכיוונים (T): נשאר חיבור ישר', () => {
+    const p = sideL(); p.pieces[1].y = -600; const c = corners(p)[0]; expect(c.miter).toBe(false); expect(c.x1).toBe(c.x2); expect(miterExt(p, p.pieces[0])).toEqual({ lead: 0, tail: 0 });
+  });
+  it('בחירה מכל אחד מהחלקים משנה את אותה פינה, הלוך וחזור', () => {
+    for (const id of [0, 1]) { let p = sideL({ kind: 'butt' }); expect(cornerOf(p, p.pieces[id].id)).toBe('butt'); p = setCorner(p, 'miter', p.pieces[id].id); expect(p.pieces.map((q) => cornerOf(p, q.id))).toEqual(['miter', 'miter']); p = setCorner(p, 'butt', p.pieces[id].id); expect(corners(p)[0].miter).toBe(false); }
+    const old = sideL({ on: 'A' }); expect(corners(setCorner(old, 'butt', old.pieces[1].id))[0].miter).toBe(false);
+  });
+  it('U: שתי פינות ב־45 — המשטח מתארך משני הצדדים והכיסוי מדויק', () => {
+    const p = sideL(); p.pieces.push(piece({ kind: 'counter', name: 'C', x: -620, y: 0, w: 620, h: 1500, wall: 'left', aprons: ['right'], corner: 'miter' }));
+    expect(corners(p).filter((c) => c.miter)).toHaveLength(2); expect(miterExt(p, p.pieces[0])).toEqual({ lead: 620, tail: 620 });
+    expect(p.pieces.reduce((s, q) => s + area(miterShape(p, q)!), 0)).toBeCloseTo(p.pieces.reduce((s, q) => s + q.w * q.h, 0), 3);
+    const q = setCorner(p, 'butt', p.pieces[2].id); expect(corners(q).filter((c) => c.miter)).toHaveLength(1);
+  });
+  it('אין קו קנט על החיבור עצמו: רק על החלק החשוף של הצלע', () => {
+    const p = sideL(), [A, B] = p.pieces; expect(openSpans(p, B, 'left')).toEqual([[620, 1800]]); expect(openSpans(p, A, 'front')).toEqual([[0, 2400]]);
+    const q = fromTemplate('l'), m = mainOf(q), l = legOf(q); expect(openSpans(q, m, 'front')).toEqual([[0, m.w - l.w]]);
   });
 });
