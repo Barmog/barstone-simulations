@@ -8,10 +8,13 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Project } from '../core/model';
 import { NestResult } from '../core/nesting';
 import { mergeStatic } from './merge';
+import { Real } from './real';
 import { Built, buildKitchen, disposeGroup } from './scene';
 import { loadTex } from './View3D';
 import { DAY, EVENING_EXPOSURE, TONE, addLook, envMap } from './look';
 
+/** מספר הדגימות המרבי לכל צילום במסמך. */
+const SAMPLES = 32;
 export type ViewName = 'hero' | 'left' | 'front' | 'right' | 'top' | 'sink';
 const KELVIN: Record<number, number> = { 3000: 0xffb46b, 4000: 0xffdcb4, 6000: 0xdfeaff };
 
@@ -41,11 +44,17 @@ async function stage(project: Project, nest: NestResult | null, stoneUrl: string
   const composer = new EffectComposer(renderer); composer.setPixelRatio(1); composer.setSize(W, H); composer.addPass(new RenderPass(scene, cam));
   let shown = ''; renderer.shadowMap.autoUpdate = false; mergeStatic(b.group);
   const gtao = new GTAOPass(scene, cam, W, H); gtao.blendIntensity = 0.9; gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.4, thickness: 1, scale: 1 }); composer.addPass(gtao); composer.addPass(new OutputPass()); addLook(composer);
+  const real = new Real(renderer, scene, cam, sun, true); real.size(W, H); real.attach(b); let samples = SAMPLES;
   return {
     b, cam, d,
     // הצל מחושב מחדש רק כשהקירות המוסתרים משתנים בין זווית לזווית
-    shoot: () => { hideWalls(b, cam); const v = b.group.children.map((o) => (o.visible ? 1 : 0)).join(''); if (v !== shown) { shown = v; renderer.shadowMap.needsUpdate = true; } composer.render(); return canvas.toDataURL('image/jpeg', 0.9); },
-    dispose: () => { composer.dispose(); gtao.dispose(); disposeGroup(b.group); pm.dispose(); renderer.dispose(); renderer.forceContextLoss(); },
+    shoot: () => { hideWalls(b, cam); const v = b.group.children.map((o) => (o.visible ? 1 : 0)).join(''); if (v !== shown) { shown = v; renderer.shadowMap.needsUpdate = true; } real.reset(); real.reflect(); composer.render(); 
+      // כמה דגימות לצילום: לפי מהירות המכשיר, כדי שהמסמך לא יתעכב
+      const px = new Uint8Array(4), gl = renderer.getContext(), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); sync();
+      const t = performance.now();
+      if (samples) { real.sample(composer, W, H, samples); sync(); const ms = performance.now() - t; samples = ms > 120 ? 0 : SAMPLES; if (!samples) { real.reset(); real.reflect(); composer.render(); } while (real.n && real.n < samples) { real.sample(composer, W, H, samples); sync(); } }
+      return canvas.toDataURL('image/jpeg', 0.9); },
+    dispose: () => { composer.dispose(); gtao.dispose(); real.dispose(); disposeGroup(b.group); pm.dispose(); renderer.dispose(); renderer.forceContextLoss(); },
   };
 }
 

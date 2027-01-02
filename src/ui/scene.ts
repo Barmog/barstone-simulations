@@ -69,7 +69,7 @@ function plaster(): THREE.CanvasTexture {
   plasterTex = new THREE.CanvasTexture(c); plasterTex.colorSpace = THREE.SRGBColorSpace; plasterTex.wrapS = plasterTex.wrapT = THREE.RepeatWrapping; plasterTex.repeat.set(7, 4); return plasterTex;
 }
 
-export interface Built { group: THREE.Group; center: THREE.Vector3; radius: number; lamps: THREE.Vector3[]; sinks: THREE.Vector3[] }
+export interface Built { group: THREE.Group; center: THREE.Vector3; radius: number; lamps: THREE.Vector3[]; sinks: THREE.Vector3[]; /** גובה פני המשטח (מ') */ topY: number }
 
 /** r פחות c: עד ארבעה מלבנים (לפתח שחיבור עובר דרכו). */
 function subtract(r: Rect, c: Rect): Rect[] {
@@ -557,7 +557,8 @@ export function buildKitchen(project: Project, nest: NestResult | null, stoneTex
   const fmap = floorTexture(project.floor), plank = floorById(project.floor).type === 'plank';
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ map: fmap, bumpMap: fmap, bumpScale: plank ? 1.4 : 0.8, roughness: plank ? 0.5 : 0.32, envMapIntensity: 0.85 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(center.x, 0, center.z); floor.receiveShadow = true; group.add(floor);
-  return { group, center, radius, lamps, sinks };
+  stone.userData.surface = 'stone'; (floor.material as THREE.Material).userData.surface = 'floor';
+  return { group, center, radius, lamps, sinks, topY: H * S };
 }
 
 export function disposeGroup(g: THREE.Object3D) {

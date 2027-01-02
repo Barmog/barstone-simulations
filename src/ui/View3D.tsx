@@ -14,7 +14,10 @@ import { Icon } from './icons';
 import { useMobile, useStone } from './util';
 import { stoneFinish } from '../data/lucente';
 import { mergeStatic } from './merge';
+import { Real } from './real';
 
+/** כמה דגימות נצברות כשהמצלמה עומדת. */
+const SAMPLES = 40, FORCE = import.meta.env.DEV && typeof location !== 'undefined' && /[?&]refine\b/.test(location.search); // בפיתוח בלבד: צבירה גם במחשב איטי, לצילומי השוואה
 type Cam = 'persp' | 'top' | 'front';
 const texCache = new Map<string, Promise<THREE.Texture>>();
 export const loadTex = (url: string) => { if (!texCache.has(url)) texCache.set(url, new THREE.TextureLoader().setCrossOrigin('anonymous').loadAsync(url).then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; })); return texCache.get(url)!; };
@@ -44,15 +47,18 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
     const composer = ao ? new EffectComposer(renderer) : null;
     let gtao: GTAOPass | null = null;
     if (composer) { composer.addPass(new RenderPass(scene, camera)); gtao = new GTAOPass(scene, camera, 600, 400); gtao.blendIntensity = 0.85; gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.4, thickness: 1, scale: 1 }); composer.addPass(gtao); composer.addPass(new OutputPass()); addLook(composer); }
+    // השתקפויות אמיתיות תמיד; צבירת דגימות (קצוות וצללים רכים) רק כשהמצלמה עומדת ויש כרטיס מסך שעומד בזה
+    const real = new Real(renderer, scene, camera, sun, ao); let refine = ao, still0 = 0, lastS = 0, slowS = 0;
     let shown = '';
     const draw = () => {
       const bl = api.current?.built;
       if (bl) { hideWalls(bl, camera); const v = bl.group.children.map((o) => (o.visible ? 1 : 0)).join(''); if (v !== shown) { shown = v; renderer.shadowMap.needsUpdate = true; } } // קיר (והארונות שעליו) שבין המצלמה למטבח מוסתר
+      real.reset(); real.reflect();
       return composer ? composer.render() : renderer.render(scene, camera);
     };
     const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = 0.09; controls.maxPolarAngle = Math.PI / 2 - 0.03; controls.minDistance = 0.8; controls.maxDistance = 18;
     let dirty = true, raf = 0, group: THREE.Group | null = null, first = true;
-    const size = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; renderer.setSize(w, h, false); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; camera.aspect = w / h; camera.updateProjectionMatrix(); composer?.setPixelRatio(renderer.getPixelRatio()); composer?.setSize(w, h); dirty = true; };
+    const size = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; renderer.setSize(w, h, false); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%'; camera.aspect = w / h; camera.updateProjectionMatrix(); composer?.setPixelRatio(renderer.getPixelRatio()); composer?.setSize(w, h); real.reset(); const db = renderer.getDrawingBufferSize(new THREE.Vector2()); real.size(db.x, db.y); dirty = true; };
     const ro = new ResizeObserver(size); ro.observe(el); size();
     controls.addEventListener('change', () => (dirty = true));
     const place = (c: Cam, b: Built) => {
@@ -70,7 +76,12 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
       if (dirty && (moving || t - lastMove < 300)) { if (prevT && t - prevT > 50) slow++; else if (prevT) slow = Math.max(0, slow - 1); prevT = t; lastMove = t; if (!low && slow >= 3) { low = true; renderer.setPixelRatio(fullPR * 0.6); size(); } }
       else { prevT = 0; slow = 0; if (low && !moving && t - lastMove > 250) { low = false; renderer.setPixelRatio(fullPR); size(); } }
     };
-    const loop = (t = 0) => { raf = requestAnimationFrame(loop); if (!still) { controls.update(); adapt(t); } if (dirty) { dirty = false; draw(); if (api.current?.built && !renderer.domElement.dataset.drawn) { renderer.domElement.dataset.drawn = '1'; dispatchEvent(new Event('bs-3d-drawn')); } } };
+    const loop = (t = 0) => { raf = requestAnimationFrame(loop); if (!still) { controls.update(); adapt(t); } if (dirty) { dirty = false; draw(); still0 = t; lastS = 0; if (api.current?.built && !renderer.domElement.dataset.drawn) { renderer.domElement.dataset.drawn = '1'; dispatchEvent(new Event('bs-3d-drawn')); } }
+      else if (refine && composer && api.current?.built && !low && !moving && real.n < SAMPLES && t - still0 > 180) {
+        // מכשיר שלא עומד בקצב: מפסיקים לצבור, והתמונה הרגילה נשארת
+        if (!FORCE && lastS && t - lastS > 140 && ++slowS >= 2) { refine = false; real.reset(); dirty = true; return; }
+        lastS = t; const db = renderer.getDrawingBufferSize(new THREE.Vector2()); real.sample(composer, db.x, db.y, SAMPLES); if (real.n >= SAMPLES) renderer.domElement.dataset.still = '1';
+      } };
     api.current = {
       rebuild(b, light, kelvin) {
         if (group) { scene.remove(group); disposeGroup(group); }
@@ -83,7 +94,7 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
         sun.intensity = evening ? 0.12 : DAY.sun; hemi.intensity = evening ? 0.1 : DAY.hemi; scene.environmentIntensity = evening ? 0.16 : DAY.env; renderer.toneMappingExposure = evening ? EVENING_EXPOSURE : DAY.exposure; sun.color.set(DAY.sunColor);
         (scene.background as THREE.Color).set(evening ? 0x24211e : DAY.bg);
         sun.position.set(b.center.x + DAY.sunPos[0], DAY.sunPos[1], b.center.z + DAY.sunPos[2]); sun.target.position.copy(b.center);
-        const r = b.radius + 1.6, sc = sun.shadow.camera; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.5; sc.far = 22; sc.updateProjectionMatrix();
+        const r = b.radius + 1.6, sc = sun.shadow.camera; sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.5; sc.far = 22; sc.updateProjectionMatrix(); real.reset(); real.attach(b);
         if (first) { place('persp', b); first = false; } shown = ''; renderer.shadowMap.needsUpdate = true; dirty = true;
       },
       cam(c) { if (api.current?.built) place(c, api.current.built); },
@@ -91,13 +102,13 @@ export function View3D({ still, onMax, max, stoneUrl }: { still?: boolean; onMax
       view() { return { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov }; },
       shot() {
         const w = el.clientWidth, h = el.clientHeight, W = 3840, Hh = Math.round((W * h) / w), pr = renderer.getPixelRatio();
-        renderer.setPixelRatio(1); renderer.setSize(W, Hh, false); composer?.setPixelRatio(1); composer?.setSize(W, Hh); draw();
+        renderer.setPixelRatio(1); renderer.setSize(W, Hh, false); composer?.setPixelRatio(1); composer?.setSize(W, Hh); real.reset(); real.size(W, Hh); draw(); if (refine && composer) for (let i = 0; i < SAMPLES; i++) real.sample(composer, W, Hh, SAMPLES);
         const url = renderer.domElement.toDataURL('image/jpeg', 0.94);
         renderer.setPixelRatio(pr); size(); draw(); return url;
       },
     };
     loop();
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); composer?.dispose(); gtao?.dispose(); if (group) disposeGroup(group); pm.dispose(); renderer.dispose(); renderer.domElement.remove(); api.current = null; };
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); composer?.dispose(); gtao?.dispose(); real.dispose(); if (group) disposeGroup(group); pm.dispose(); renderer.dispose(); renderer.domElement.remove(); api.current = null; };
   }, []);
 
   useEffect(() => {
